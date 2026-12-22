@@ -1604,7 +1604,6 @@ async function loadHealth() {
           await api('POST', '/admin/health/clear', { id: btn.dataset.clear });
           loadHealth();
 loadUsage();
-loadAbout().then(info => { if (info && !info.dev_build) lookupUpdate(); });
           toast('Breaker reset', 'success');
         } catch (e) { toast(e.message, 'error'); }
       };
