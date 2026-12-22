@@ -393,6 +393,7 @@ Point Cursor / Continue / any OpenAI-compatible client at `http://127.0.0.1:1143
 | `POST /v1/messages`               | ✅ Anthropic Messages API (OpenAI↔Anthropic)   |
 | `POST /v1/responses`              | ✅ (used by `chatgpt-codex`)                   |
 | `POST /v1/embeddings`             | ✅ Cloud (OpenAI/Azure/Gemini) + local GGUF    |
+| `POST /v1/decisions`              | ✅ OpenRouter decision models (no streaming)   |
 | `POST /v1/images/generations`     | ✅ (no streaming)                              |
 | `POST /v1/audio/transcriptions`   | ✅ Whisper (local) + provider STT              |
 | `POST /v1/audio/translations`     | ✅ Whisper (local)                             |
@@ -400,6 +401,18 @@ Point Cursor / Continue / any OpenAI-compatible client at `http://127.0.0.1:1143
 | `POST /v1/audio/speech/realtime`  | ✅ Streaming chat→speech (SSE)                 |
 | `GET  /v1/models`                 | ✅ Aggregated across configured providers      |
 | `GET  /health`                    | ✅ Public liveness check                        |
+
+`/v1/decisions` forwards OpenRouter's [Decisions API](https://openrouter.ai/docs/guides/features/decisions) unchanged: decision models such as `nvidia/nemotron-3.5-decision-8b:free` or `perplexity/pplx-decider-v1.3:free` take a `state` and a map of typed `questions`, and return structured `answers` instead of chat text. Address them with the provider prefix or an alias like any other model; only `openrouter` providers serve this endpoint, and other alias targets are skipped. Probing an `openrouter` provider also lists its decision models.
+
+```bash
+curl http://127.0.0.1:11434/v1/decisions -H "Content-Type: application/json" -d '{
+  "model": "openrouter/nvidia/nemotron-3.5-decision-8b:free",
+  "state": "The checkout page has been down for 20 minutes.",
+  "questions": {
+    "urgent": {"type": "noul", "criteria": {"true": "Time-sensitive", "false": "Not urgent"}}
+  }
+}'
+```
 
 ## Supported providers
 

@@ -388,6 +388,7 @@ console.log(chat.choices[0].message.content);
 | `POST /v1/messages`               | ✅ Anthropic Messages API(OpenAI↔Anthropic)|
 | `POST /v1/responses`              | ✅(由 `chatgpt-codex` 使用)             |
 | `POST /v1/embeddings`             | ✅ 云端(OpenAI/Azure/Gemini)+ 本地 GGUF |
+| `POST /v1/decisions`              | ✅ OpenRouter 决策模型(不支持流式) |
 | `POST /v1/images/generations`     | ✅(无 streaming)                        |
 | `POST /v1/audio/transcriptions`   | ✅ Whisper(本地)+ provider STT         |
 | `POST /v1/audio/translations`     | ✅ Whisper(本地)                        |

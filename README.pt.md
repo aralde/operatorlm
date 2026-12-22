@@ -388,6 +388,7 @@ Aponte Cursor / Continue / qualquer cliente compatível com OpenAI para `http://
 | `POST /v1/messages`               | ✅ API Messages da Anthropic (OpenAI↔Anthropic)|
 | `POST /v1/responses`              | ✅ (usado pelo `chatgpt-codex`)                |
 | `POST /v1/embeddings`             | ✅ Nuvem (OpenAI/Azure/Gemini) + GGUF local    |
+| `POST /v1/decisions`              | ✅ Modelos de decisão do OpenRouter (sem streaming) |
 | `POST /v1/images/generations`     | ✅ (sem streaming)                             |
 | `POST /v1/audio/transcriptions`   | ✅ Whisper (local) + STT de providers          |
 | `POST /v1/audio/translations`     | ✅ Whisper (local)                             |
