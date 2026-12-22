@@ -78,6 +78,8 @@ func watchUpdateState(m *update.Manager, item *systray.MenuItem) {
 			label = "Installing update…"
 		case "restarting":
 			label = "Restarting…"
+		case "available":
+			label = "Install update (" + s.Latest + ")"
 		case "uptodate":
 			label = "Up to date (" + s.Current + ")"
 		case "devbuild":

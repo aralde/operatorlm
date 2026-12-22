@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -88,13 +89,17 @@ func main() {
 		}
 	}()
 
+	var shutdownOnce sync.Once
 	shutdown := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_ = httpSrv.Shutdown(ctx)
-		reg.Shutdown()
-		_ = auditLogger.Close()
+		shutdownOnce.Do(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			_ = httpSrv.Shutdown(ctx)
+			reg.Shutdown()
+			_ = auditLogger.Close()
+		})
 	}
+	update.BeforeRestart = shutdown
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)

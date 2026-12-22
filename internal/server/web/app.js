@@ -73,6 +73,7 @@ navItems.forEach(b => b.addEventListener('click', () => {
   activate(b.dataset.tab);
   if (b.dataset.tab === 'tryit' && typeof loadLocalAuth === 'function') loadLocalAuth();
   if (b.dataset.tab === 'localmodels' && typeof loadLocalModels === 'function') loadLocalModels();
+  if (b.dataset.tab === 'about' && typeof loadAbout === 'function') loadAbout();
 }));
 const initial = location.hash.replace('#','') || 'providers';
 if ($$(`.nav-item[data-tab="${initial}"]`).length) activate(initial);
@@ -2755,3 +2756,116 @@ loadLocalAuth();
 loadLocalModels();
 loadHealth();
 loadUsage();
+loadAbout().then(info => { if (info && !info.dev_build) lookupUpdate(); });
+
+// ── About + updates ─────────────────────────────────────────
+const UPDATE_BUSY = { checking: 'Checking for updates…', downloading: 'Downloading the update…', verifying: 'Verifying the download…', applying: 'Installing the update…', restarting: 'Restarting OperatorLM…' };
+let aboutInfo = null;
+let updatePolling = false;
+
+async function loadAbout() {
+  try {
+    aboutInfo = await api('GET', '/admin/about');
+  } catch (e) {
+    $('#about-update-msg').textContent = 'Could not load build info: ' + e.message;
+    return null;
+  }
+  const ver = aboutInfo.version || 'dev build';
+  $('#about-version').textContent = ver;
+  $('#about-platform').textContent = `${aboutInfo.os}/${aboutInfo.arch}`;
+  $('#about-variant').textContent = aboutInfo.variant || '—';
+  $('#about-go').textContent = aboutInfo.go_version;
+  if (aboutInfo.releases_url) $('#about-releases').href = aboutInfo.releases_url;
+  $('#sidebar-version').textContent = ver;
+  if (!updatePolling) renderUpdate(aboutInfo.update);
+  return aboutInfo;
+}
+
+function renderUpdate(st) {
+  const msg = $('#about-update-msg');
+  const check = $('#about-check');
+  const install = $('#about-install');
+  const current = (aboutInfo && aboutInfo.version) || '';
+  const status = st ? st.status : 'disabled';
+  check.disabled = false;
+  install.hidden = true;
+  $('#sidebar-version').classList.toggle('update-available', status === 'available');
+  switch (status) {
+    case 'disabled':
+      msg.textContent = 'The updater is disabled in this build.';
+      check.disabled = true;
+      break;
+    case 'devbuild':
+      msg.textContent = 'This is a dev build with no embedded version, so self-update is disabled. Download a release to enable it.';
+      check.disabled = true;
+      break;
+    case 'idle':
+      msg.textContent = 'Not checked yet.';
+      break;
+    case 'available':
+      msg.textContent = `Version ${st.latest} is available. You are running ${current}.`;
+      install.textContent = `Update to ${st.latest}`;
+      install.hidden = false;
+      break;
+    case 'uptodate':
+      msg.textContent = `You are running the latest version (${current}).`;
+      break;
+    case 'error':
+      msg.textContent = 'Update failed: ' + (st.error || 'unknown error');
+      break;
+    default:
+      msg.textContent = UPDATE_BUSY[status] || status;
+      check.disabled = true;
+  }
+}
+
+async function lookupUpdate() {
+  renderUpdate({ status: 'checking' });
+  try {
+    renderUpdate(await api('POST', '/admin/update/lookup'));
+  } catch (e) {
+    renderUpdate({ status: 'error', error: e.message });
+  }
+}
+
+async function installUpdate() {
+  const from = aboutInfo && aboutInfo.version;
+  const target = $('#about-install').textContent.replace(/^Update to /, '');
+  if (!confirm(`Install ${target} and restart OperatorLM? Requests in flight will be cut off.`)) return;
+  updatePolling = true;
+  renderUpdate({ status: 'downloading' });
+  try {
+    await api('POST', '/admin/update/check');
+  } catch (e) {
+    updatePolling = false;
+    renderUpdate({ status: 'error', error: e.message });
+    return;
+  }
+  const deadline = Date.now() + 3 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 1500));
+    let st;
+    try {
+      st = await api('GET', '/admin/update/status');
+    } catch (_) {
+      renderUpdate({ status: 'restarting' });
+      continue;
+    }
+    if (st.current && st.current !== from) {
+      toast(`Updated to ${st.current}`, 'success');
+      setTimeout(() => location.reload(), 800);
+      return;
+    }
+    if (st.status === 'error' || st.status === 'uptodate') {
+      updatePolling = false;
+      renderUpdate(st);
+      return;
+    }
+    renderUpdate(st);
+  }
+  updatePolling = false;
+  $('#about-update-msg').textContent = 'OperatorLM did not come back after the update. Check ~/.operatorlm/operatorlm.log on the host.';
+}
+
+$('#about-check').addEventListener('click', lookupUpdate);
+$('#about-install').addEventListener('click', installUpdate);

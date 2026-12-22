@@ -1,6 +1,6 @@
 // Package update implements OTA self-updates from GitHub Releases.
 //
-// Flow (triggered from the tray "Check for updates" item):
+// Flow (triggered from the tray "Check for updates" item or the admin UI):
 //  1. GET https://api.github.com/repos/<owner>/<repo>/releases/latest
 //  2. Pick the asset matching runtime.GOOS / runtime.GOARCH plus the
 //     "checksums.txt" asset.
@@ -8,7 +8,11 @@
 //  4. Verify SHA256 against the entry in checksums.txt.
 //  5. Hand the file to minio/selfupdate, which on Windows renames the running
 //     .exe to .old and writes the new binary in its place.
-//  6. Re-exec the new binary, then quit the current process.
+//  6. Shut the server down and start the new binary: an in-place exec on
+//     Unix (same PID, so service managers keep tracking it), a child
+//     process followed by an exit on Windows.
+//
+// Check only performs step 1 and reports whether a newer release exists.
 package update
 
 import (
@@ -23,7 +27,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -57,8 +60,9 @@ type State struct {
 // Manager owns the updater state machine. A single instance lives for the
 // process lifetime; methods are safe to call concurrently.
 type Manager struct {
-	current string
-	client  *http.Client
+	current   string
+	client    *http.Client
+	latestURL string
 
 	mu    sync.RWMutex
 	state State
@@ -72,8 +76,9 @@ type Manager struct {
 // apply any update in that case.
 func NewManager(currentVersion string) *Manager {
 	m := &Manager{
-		current: currentVersion,
-		client:  &http.Client{Timeout: httpTimeout},
+		current:   currentVersion,
+		client:    &http.Client{Timeout: httpTimeout},
+		latestURL: fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", repoOwner, repoName),
 	}
 	m.setState(State{Status: "idle", Current: currentVersion, UpdatedAt: time.Now()})
 	return m
@@ -85,6 +90,17 @@ func NewManager(currentVersion string) *Manager {
 // non-error state instead of an actionable "retry".
 func (m *Manager) IsDevBuild() bool {
 	return m.current == ""
+}
+
+// Variant reports which release asset family this binary updates from:
+// "headless" for -tags notray builds, "desktop" otherwise.
+func (m *Manager) Variant() string {
+	return variantName
+}
+
+// ReleasesURL is the public page listing every published release.
+func ReleasesURL() string {
+	return fmt.Sprintf("https://github.com/%s/%s/releases", repoOwner, repoName)
 }
 
 // Snapshot returns a copy of the current state.
@@ -111,6 +127,53 @@ func (m *Manager) setStatus(status string) {
 	m.mu.Unlock()
 }
 
+// Check looks up the latest release without installing it. The outcome is
+// reported via Snapshot(): "available" when a newer release is published,
+// "uptodate", "devbuild" or "error" otherwise. It is a no-op while another
+// check or update is running.
+func (m *Manager) Check(ctx context.Context) {
+	if !m.running.TryLock() {
+		return
+	}
+	defer m.running.Unlock()
+	if rel := m.lookup(ctx); rel != nil {
+		m.setState(State{Status: "available", Latest: rel.TagName})
+		log.Printf("update: %s is available (current=%s)", rel.TagName, m.current)
+	}
+}
+
+// lookup fetches the latest release and returns it only when it is newer than
+// the running version; every other outcome is recorded in the state.
+func (m *Manager) lookup(ctx context.Context) *releaseInfo {
+	if m.current == "" {
+		// Not an error — a dev build simply has no version to compare against a
+		// release tag. Report it as a distinct state so the UI doesn't nag the
+		// user to "retry" something that can never succeed.
+		m.setState(State{Status: "devbuild", Error: "dev build (no version embedded); update skipped"})
+		log.Printf("update: skipping self-update on a dev build (Version is empty)")
+		return nil
+	}
+
+	m.setStatus("checking")
+	log.Printf("update: checking GitHub for newer release (current=%s)", m.current)
+
+	rel, err := m.checkLatest(ctx)
+	if err != nil {
+		m.setState(State{Status: "error", Error: err.Error()})
+		log.Printf("update: check failed: %v", err)
+		return nil
+	}
+	if !isNewer(m.current, rel.TagName) {
+		m.setState(State{Status: "uptodate", Latest: rel.TagName})
+		log.Printf("update: already on latest (%s)", m.current)
+		return nil
+	}
+	m.mu.Lock()
+	m.state.Latest = rel.TagName
+	m.mu.Unlock()
+	return rel
+}
+
 // CheckAndUpdate runs the full check → download → verify → apply → restart
 // pipeline. It is safe to call repeatedly; concurrent calls return immediately.
 // Progress is exposed via Snapshot().
@@ -121,31 +184,8 @@ func (m *Manager) CheckAndUpdate(ctx context.Context) {
 	}
 	defer m.running.Unlock()
 
-	if m.current == "" {
-		// Not an error — a dev build simply has no version to compare against a
-		// release tag. Report it as a distinct state so the UI doesn't nag the
-		// user to "retry" something that can never succeed.
-		m.setState(State{Status: "devbuild", Error: "dev build (no version embedded); update skipped"})
-		log.Printf("update: skipping self-update on a dev build (Version is empty)")
-		return
-	}
-
-	m.setStatus("checking")
-	log.Printf("update: checking GitHub for newer release (current=%s)", m.current)
-
-	rel, err := m.checkLatest(ctx)
-	if err != nil {
-		m.setState(State{Status: "error", Error: err.Error()})
-		log.Printf("update: check failed: %v", err)
-		return
-	}
-	m.mu.Lock()
-	m.state.Latest = rel.TagName
-	m.mu.Unlock()
-
-	if !isNewer(m.current, rel.TagName) {
-		m.setState(State{Status: "uptodate", Latest: rel.TagName})
-		log.Printf("update: already on latest (%s)", m.current)
+	rel := m.lookup(ctx)
+	if rel == nil {
 		return
 	}
 
@@ -173,6 +213,13 @@ func (m *Manager) CheckAndUpdate(ctx context.Context) {
 		return
 	}
 
+	exe, err := executablePath()
+	if err != nil {
+		m.setState(State{Status: "error", Latest: rel.TagName, Error: err.Error()})
+		log.Printf("update: locate running binary: %v", err)
+		return
+	}
+
 	m.setStatus("applying")
 	log.Printf("update: applying new binary")
 	if err := applyBinary(binPath); err != nil {
@@ -183,7 +230,7 @@ func (m *Manager) CheckAndUpdate(ctx context.Context) {
 
 	m.setStatus("restarting")
 	log.Printf("update: restarting into %s", rel.TagName)
-	if err := restart(); err != nil {
+	if err := restart(exe); err != nil {
 		// Best-effort: even if restart fails, the new binary is on disk and
 		// will be picked up on the next manual launch.
 		m.setState(State{Status: "error", Latest: rel.TagName, Error: "applied, but restart failed: " + err.Error()})
@@ -205,8 +252,7 @@ type releaseAsset struct {
 }
 
 func (m *Manager) checkLatest(ctx context.Context) (*releaseInfo, error) {
-	url := fmt.Sprintf("https://api.github.com/repos/%s/%s/releases/latest", repoOwner, repoName)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.latestURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -376,34 +422,20 @@ func applyBinary(path string) error {
 	return selfupdate.Apply(f, selfupdate.Options{})
 }
 
-// restart re-execs the currently running binary (which selfupdate has already
-// replaced on disk) and then quits the current process. The new process
-// inherits stdio; on Windows the parent's tray icon disappears the moment
-// OnQuit runs and the new process draws its own.
-func restart() error {
+func executablePath() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return "", err
 	}
-	cmd := exec.Command(exe, os.Args[1:]...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Stdin = os.Stdin
-	if err := cmd.Start(); err != nil {
-		return err
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
 	}
-
-	// Give the new process a beat to initialise before we tear down the tray.
-	go func() {
-		time.Sleep(500 * time.Millisecond)
-		OnQuit()
-		// Belt and braces: if OnQuit doesn't unblock systray.Run()
-		// quickly (e.g. headless mode), force exit.
-		time.Sleep(2 * time.Second)
-		os.Exit(0)
-	}()
-	return nil
+	return exe, nil
 }
+
+// BeforeRestart stops the HTTP server and flushes state before the new binary
+// starts, so it can bind the same port. main sets it to its shutdown routine.
+var BeforeRestart = func() {}
 
 // OnQuit tears down the UI before a self-update restart exits the process.
 // The tray build sets it to systray.Quit; headless builds keep the no-op.

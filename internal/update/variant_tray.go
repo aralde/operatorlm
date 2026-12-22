@@ -2,4 +2,7 @@
 
 package update
 
-const variantSuffix = ""
+const (
+	variantSuffix = ""
+	variantName   = "desktop"
+)

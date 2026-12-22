@@ -275,6 +275,10 @@ OperatorLM 在 `POST /v1/messages` 上原生支持 **Anthropic Messages API**,`a
 
 OperatorLM 通过 GitHub Releases 自更新。从托盘菜单选 **Check for updates**(或 `POST /admin/update/check`):它会拉取最新 release,下载匹配你 OS/arch 和变体(托盘或 headless)的 asset 以及 `checksums.txt`,**校验 SHA-256**,原地替换正在运行的二进制,然后重新执行到新版本。dev 构建(没有内嵌版本号)会被跳过。
 
+管理界面的 **About** 标签页显示当前版本、平台和变体,在界面加载时检查是否有更新的 release,发布了新版本时会显示 **Update** 按钮。新版本启动后页面会自动刷新。`GET /admin/about` 返回同样的构建信息,`POST /admin/update/lookup` 只检查新 release 而不安装。
+
+桌面和 headless 服务器上的更新流程相同。在 Linux 和 macOS 上,新二进制会原地替换正在运行的进程并保留 PID,因此 systemd 服务无需重启策略也能继续运行。在 Windows 上,旧进程释放端口后会启动一个新进程。运行 OperatorLM 的用户需要对二进制所在目录有写权限。
+
 ---
 
 ## OperatorLM 横向对比
