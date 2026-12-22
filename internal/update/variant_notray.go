@@ -2,4 +2,7 @@
 
 package update
 
-const variantSuffix = "-headless"
+const (
+	variantSuffix = "-headless"
+	variantName   = "headless"
+)
