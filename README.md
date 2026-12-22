@@ -95,7 +95,7 @@ Any OpenAI-compatible client works — set the base URL to `http://127.0.0.1:114
 - 🧬 **Local embeddings** — `/v1/embeddings` served by a local GGUF model (Qwen3-Embedding, EmbeddingGemma) on a dedicated sidecar — great for offline RAG / semantic search. Cloud embeddings (OpenAI, Azure, Gemini) work through the same endpoint.
 - 🎙️ **Local speech (STT + TTS)** — Transcribe with **Whisper** (`/v1/audio/transcriptions`), synthesize with **Piper** (`/v1/audio/speech`), or stream **chat-to-speech in realtime** (`/v1/audio/speech/realtime`). Voice catalog with one-click downloads.
 - 🟣 **Anthropic-compatible** — A native `/v1/messages` endpoint plus an `anthropic` provider with bidirectional OpenAI↔Anthropic translation, so tools that speak the Claude API (like Claude Code) can point at OperatorLM too.
-- ⬆️ **OTA self-update** — "Check for updates" from the tray downloads the matching release asset, verifies its SHA-256, swaps the binary in place, and re-execs.
+- ⬆️ **OTA self-update** — The admin UI's **About** tab shows the running version with an **Update** button when a newer release is out, and "Check for updates" in the tray does the same. Either one downloads the matching release asset, verifies its SHA-256, swaps the binary in place, and re-execs.
 - 🪶 **One tiny binary, low RAM at idle** — Native Go. No `node_modules`, no Python, no Docker. Starts in milliseconds.
 - 🛰️ **Headless build** — `OperatorLM-linux-amd64-headless` is a static binary with no tray and no GTK, made for servers and containers. The tray build can also skip the tray with `OPERATORLM_NO_TRAY=1`.
 - 🪟 **No console flash on Windows** — Built with `-H=windowsgui`. It's a real tray app.
@@ -279,6 +279,10 @@ If you accept the risks: open the admin UI, add a `chatgpt-codex` provider, clic
 ## ⬆️ Keeping it updated
 
 OperatorLM self-updates from GitHub Releases. Pick **Check for updates** from the tray menu (or `POST /admin/update/check`): it fetches the latest release, downloads the asset matching your OS/arch and variant (tray or headless) plus `checksums.txt`, **verifies the SHA-256**, swaps the running binary in place, and re-execs into the new version. Dev builds (no embedded version) are skipped.
+
+The **About** tab of the admin UI shows the running version, platform and variant, checks for a newer release when the UI loads, and offers an **Update** button when one is published. The page reloads once the new version is up. `GET /admin/about` returns the same build info, and `POST /admin/update/lookup` checks for a newer release without installing it.
+
+The update works the same on a desktop and on a headless server. On Linux and macOS the new binary replaces the running process in place and keeps its PID, so a systemd service keeps running without a restart policy. On Windows a new process starts once the old one has released the port. The user running OperatorLM needs write access to the binary's directory.
 
 ---
 

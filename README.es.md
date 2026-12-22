@@ -275,6 +275,10 @@ Si aceptas el riesgo: abre la admin UI, agrega un provider `chatgpt-codex`, haz 
 
 OperatorLM se auto-actualiza desde GitHub Releases. Elegí **Check for updates** en el menú de la bandeja (o `POST /admin/update/check`): busca la última release, baja el asset que corresponde a tu OS/arch y variante (bandeja o headless) más `checksums.txt`, **verifica el SHA-256**, reemplaza el binario en ejecución en su lugar y se re-ejecuta en la nueva versión. Los builds de dev (sin versión embebida) se saltean.
 
+La pestaña **About** de la UI de administración muestra la versión, la plataforma y la variante, busca una release más nueva al cargar la UI y ofrece un botón **Update** cuando hay una publicada. La página se recarga cuando la nueva versión está arriba. `GET /admin/about` devuelve la misma información y `POST /admin/update/lookup` busca una release más nueva sin instalarla.
+
+La actualización funciona igual en un escritorio y en un servidor headless. En Linux y macOS el nuevo binario reemplaza al proceso en ejecución y conserva su PID, así que un servicio de systemd sigue corriendo sin política de reinicio. En Windows arranca un proceso nuevo cuando el anterior libera el puerto. El usuario que corre OperatorLM necesita permiso de escritura en el directorio del binario.
+
 ---
 
 ## Cómo se compara OperatorLM
