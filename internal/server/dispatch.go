@@ -220,6 +220,13 @@ func (s *Server) tryDispatch(
 			lastID = att.ID()
 			continue
 		}
+		if !providers.SupportsKind(prov, kind) {
+			s.rt.Breaker().Record(att.ID(), router.ClassOK, "")
+			lastStatus = http.StatusBadRequest
+			lastBody = []byte(fmt.Sprintf("provider %q does not support this endpoint", att.Provider.Name))
+			lastID = att.ID()
+			continue
+		}
 
 		// Retry loop on this single target ----------------------------
 		var (
@@ -339,7 +346,7 @@ func (s *Server) runOnce(
 	}
 
 	var uw *usageWriter
-	if kind == providers.KindChat || kind == providers.KindResponses {
+	if kind == providers.KindChat || kind == providers.KindResponses || kind == providers.KindDecisions {
 		uw = &usageWriter{ResponseWriter: w, stream: stream}
 		w = uw
 	}

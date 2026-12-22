@@ -30,6 +30,7 @@ type openAILike struct {
 	// whisper.cpp sidecar OpenAI-parity defaults (language=auto: transcribe
 	// in the source language instead of whisper.cpp's translate-to-English).
 	defaultFormFields map[string]string
+	decisions         bool
 }
 
 func newOpenAILike(cfg config.Provider, extraHeaders map[string]string) Provider {
@@ -47,6 +48,7 @@ func newOpenRouter(cfg config.Provider) Provider {
 			"X-Title":      "OperatorLM",
 		},
 		bodyTransform: injectOpenRouterProvider,
+		decisions:     true,
 	}
 }
 
@@ -54,6 +56,8 @@ func (o *openAILike) Name() string     { return o.cfg.Name }
 func (o *openAILike) Type() string     { return o.cfg.Type }
 func (o *openAILike) Prefix() string   { return o.cfg.Prefix }
 func (o *openAILike) Models() []string { return o.cfg.Models }
+
+func (o *openAILike) SupportsDecisions() bool { return o.decisions }
 
 func (o *openAILike) BuildRequest(ctx context.Context, kind Kind, body []byte, att router.Attempt, _ bool) (*http.Request, error) {
 	path := "/chat/completions"
@@ -70,6 +74,8 @@ func (o *openAILike) BuildRequest(ctx context.Context, kind Kind, body []byte, a
 		path = "/audio/transcriptions"
 	case KindTranslations:
 		path = "/audio/translations"
+	case KindDecisions:
+		path = "/decisions"
 	}
 	if override, ok := o.pathOverrides[kind]; ok {
 		path = override

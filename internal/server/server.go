@@ -68,6 +68,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/images/generations", s.handleImages)
 	mux.HandleFunc("/v1/responses", s.handleResponses)
 	mux.HandleFunc("/v1/embeddings", s.handleEmbeddings)
+	mux.HandleFunc("/v1/decisions", s.handleDecisions)
 	mux.HandleFunc("/v1/audio/speech", s.handleSpeech)
 	mux.HandleFunc("/v1/audio/speech/realtime", s.handleRealtimeSpeech)
 	mux.HandleFunc("/v1/audio/transcriptions", s.handleTranscriptions)
