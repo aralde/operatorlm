@@ -27,7 +27,9 @@ func ProbeModels(ctx context.Context, providerType, baseURL, apiKey string, opts
 	defer cancel()
 
 	switch providerType {
-	case "openai", "openrouter", "groq", "opencode-zen", "nvidia-nim", "mistral", "bedrock", "custom":
+	case "openrouter":
+		return probeOpenRouter(ctx, baseURL, apiKey)
+	case "openai", "groq", "opencode-zen", "nvidia-nim", "mistral", "bedrock", "custom":
 		return probeOpenAILike(ctx, baseURL, apiKey)
 	case "azure-openai":
 		return probeAzureOpenAI(ctx, baseURL, apiKey, opts.ApiVersion)
@@ -40,8 +42,25 @@ func ProbeModels(ctx context.Context, providerType, baseURL, apiKey string, opts
 	}
 }
 
+// probeOpenRouter lists chat models plus decision models, which OpenRouter
+// only returns when asked for the "decisions" output modality.
+func probeOpenRouter(ctx context.Context, baseURL, apiKey string) ([]string, error) {
+	models, err := probeOpenAILike(ctx, baseURL, apiKey)
+	if err != nil {
+		return nil, err
+	}
+	decisions, err := fetchOpenAIModelIDs(ctx, strings.TrimRight(baseURL, "/")+"/models?output_modalities=decisions", apiKey)
+	if err != nil {
+		return models, nil
+	}
+	return dedupeSorted(append(models, decisions...)), nil
+}
+
 func probeOpenAILike(ctx context.Context, baseURL, apiKey string) ([]string, error) {
-	url := strings.TrimRight(baseURL, "/") + "/models"
+	return fetchOpenAIModelIDs(ctx, strings.TrimRight(baseURL, "/")+"/models", apiKey)
+}
+
+func fetchOpenAIModelIDs(ctx context.Context, url, apiKey string) ([]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

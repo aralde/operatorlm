@@ -28,6 +28,10 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 	s.handleAPI(w, r, providers.KindEmbeddings, false)
 }
 
+func (s *Server) handleDecisions(w http.ResponseWriter, r *http.Request) {
+	s.handleAPI(w, r, providers.KindDecisions, false)
+}
+
 func (s *Server) handleSpeech(w http.ResponseWriter, r *http.Request) {
 	s.handleAPI(w, r, providers.KindSpeech, false)
 }
