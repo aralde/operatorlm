@@ -107,6 +107,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/admin/antigravity/projects", s.handleAntigravityProjects)
 	mux.HandleFunc("/admin/update/status", s.handleUpdateStatus)
 	mux.HandleFunc("/admin/update/check", s.handleUpdateCheck)
+	mux.HandleFunc("/admin/update/lookup", s.handleUpdateLookup)
+	mux.HandleFunc("/admin/about", s.handleAbout)
 
 	sub, err := fs.Sub(webFS, "web")
 	if err == nil {
