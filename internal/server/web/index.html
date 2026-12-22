@@ -80,6 +80,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 015 0c0 1.5-2.5 2-2.5 4M12 17h.01"/></svg>
           Help
         </button>
+        <button class="nav-item" data-tab="about">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/></svg>
+          About
+        </button>
       </nav>
 
       <div class="sidebar-foot">
@@ -99,6 +103,7 @@
           </span>
         </button>
         <div class="muted xsmall">Listening on <code id="endpoint-addr"></code></div>
+        <div class="muted xsmall">Version <code id="sidebar-version">…</code></div>
       </div>
     </aside>
 
@@ -843,6 +848,38 @@
             <li>Else if <code>model</code> starts with a provider's prefix → direct slug routing (whitelist enforced if configured).</li>
             <li>Else → <code>400 no provider or alias matches model "X"</code>.</li>
           </ol>
+        </div>
+      </section>
+
+      <!-- ============ ABOUT ============ -->
+      <section class="tab-pane" data-pane="about">
+        <header class="pane-head">
+          <div>
+            <span class="kicker">10 · About</span>
+            <h1>About OperatorLM</h1>
+            <p class="muted">The build you are running and whether a newer release is published.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <h2>This build</h2>
+          <ul class="kv">
+            <li><span>Version</span> <code id="about-version">…</code></li>
+            <li><span>Platform</span> <code id="about-platform">…</code></li>
+            <li><span>Variant</span> <code id="about-variant">…</code></li>
+            <li><span>Go runtime</span> <code id="about-go">…</code></li>
+            <li><span>Releases</span> <a id="about-releases" href="https://github.com/aralde/operatorlm/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a></li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h2>Updates</h2>
+          <p class="muted" id="about-update-msg">Checking for updates…</p>
+          <div class="about-actions">
+            <button type="button" id="about-check" class="btn-secondary">Check for updates</button>
+            <button type="button" id="about-install" class="btn-primary" hidden>Update</button>
+          </div>
+          <p class="muted xsmall">Updating downloads the release asset for this OS, architecture and variant, verifies its SHA-256 against <code>checksums.txt</code>, replaces the binary in place and restarts OperatorLM. This page reloads when the new version is up.</p>
         </div>
       </section>
 
