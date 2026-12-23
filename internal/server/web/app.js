@@ -1723,7 +1723,7 @@ async function runDecision(payload) {
     runBtn.disabled = false;
   }
   renderResultBody('content');
-  resultMeta.scrollIntoView({ block: 'nearest' });
+  resultMeta.closest('.card').scrollIntoView({ block: 'nearest' });
 }
 
 function withDecisionPayload(fn) {
