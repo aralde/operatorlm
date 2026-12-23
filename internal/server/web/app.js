@@ -725,8 +725,9 @@ resultTabs.addEventListener('click', e => {
 
 function renderResultBody(view) {
   if (!lastResult) { resultBody.textContent = ''; return; }
-  const { content, raw, curl } = lastResult;
-  if (view === 'content') resultBody.textContent = content || '(no text content)';
+  const { content, raw, curl, answers } = lastResult;
+  if (view === 'content' && answers) resultBody.replaceChildren(answers);
+  else if (view === 'content') resultBody.textContent = content || '(no text content)';
   else if (view === 'raw') resultBody.textContent = raw || '(empty)';
   else if (view === 'curl') resultBody.textContent = curl || '';
 }
@@ -1490,7 +1491,276 @@ function embeddingsExampleCard(model) {
   return card;
 }
 
+// ── Decision models (/v1/decisions) ─────────────────────────
+const decisionForm      = $('#decision-form');
+const decisionModelSel  = $('#decision-model');
+const decisionState     = $('#decision-state');
+const decisionQuestions = $('#decision-questions');
+const decisionJson      = $('#decision-json');
+const decisionError     = $('#decision-error');
+let decisionMode = 'form';
+let pickedDecisionModel = '';
+
+const DECISION_EXAMPLE = {
+  state: 'I was charged twice this month and nobody answers. If this is not fixed today I am cancelling.',
+  questions: {
+    churn_risk: { type: 'noul', instructions: 'Is the customer threatening to leave?' },
+    team: {
+      type: 'choice', instructions: 'Which team should handle this?',
+      criteria: { billing: 'Charges, invoices and refunds', technical: 'Bugs and outages', sales: 'Plans and new purchases' },
+    },
+    urgency: {
+      type: 'score', instructions: 'How urgent is it?',
+      criteria: ['Low: can wait', 'Medium: this week', 'High: today'],
+    },
+  },
+};
+
+const CRITERIA_HELP = {
+  noul:   { label: 'Criteria (optional)', placeholder: 'true: when the answer is yes\nfalse: when the answer is no' },
+  choice: { label: 'Options, one per line', placeholder: 'billing: charges and refunds\ntechnical: bugs and outages' },
+  score:  { label: 'Levels, lowest first', placeholder: 'Low: can wait\nHigh: today' },
+};
+
+const textLines = text => text.split('\n').map(s => s.trim()).filter(Boolean);
+
+function criteriaToText(criteria) {
+  if (Array.isArray(criteria)) return criteria.join('\n');
+  return Object.entries(criteria || {}).map(([k, v]) => v ? `${k}: ${v}` : k).join('\n');
+}
+
+function textToCriteria(type, text) {
+  const lines = textLines(text);
+  if (type === 'score') return lines;
+  return Object.fromEntries(lines.map(line => {
+    const i = line.indexOf(':');
+    return i < 0 ? [line, ''] : [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+  }));
+}
+
+function addDecisionQuestion(id = '', q = { type: 'noul' }) {
+  const row = document.createElement('div');
+  row.className = 'dq';
+  row.innerHTML = `
+    <div class="dq-head">
+      <input class="dq-id" aria-label="Question name" placeholder="question_name" />
+      <select class="dq-type" aria-label="Question type">
+        <option value="noul">noul (yes/no)</option>
+        <option value="choice">choice</option>
+        <option value="score">score</option>
+      </select>
+      <button type="button" class="danger dq-del" aria-label="Remove question">Remove</button>
+    </div>
+    <input class="dq-instructions" aria-label="Question" placeholder="What should the model decide?" />
+    <label class="small muted"><span class="dq-label"></span><textarea class="dq-criteria" rows="3"></textarea></label>`;
+  $('.dq-id', row).value = id;
+  $('.dq-type', row).value = q.type;
+  $('.dq-instructions', row).value = q.instructions || '';
+  $('.dq-criteria', row).value = criteriaToText(q.criteria);
+  const syncType = () => {
+    const help = CRITERIA_HELP[$('.dq-type', row).value];
+    $('.dq-label', row).textContent = help.label;
+    $('.dq-criteria', row).placeholder = help.placeholder;
+  };
+  syncType();
+  $('.dq-type', row).addEventListener('change', syncType);
+  $('.dq-del', row).addEventListener('click', () => row.remove());
+  decisionQuestions.appendChild(row);
+  return row;
+}
+
+function readQuestionForm() {
+  const questions = {};
+  for (const row of $$('.dq', decisionQuestions)) {
+    const id = $('.dq-id', row).value.trim();
+    const type = $('.dq-type', row).value;
+    const instructions = $('.dq-instructions', row).value.trim();
+    const criteria = textToCriteria(type, $('.dq-criteria', row).value);
+    const count = Object.keys(criteria).length;
+    if (!id) throw new Error('Every question needs a name.');
+    if (Object.hasOwn(questions, id)) throw new Error(`Two questions are named "${id}".`);
+    if (type !== 'noul' && count < 2) throw new Error(`"${id}" needs at least two ${type === 'score' ? 'levels' : 'options'}.`);
+    if (!instructions && !count) throw new Error(`"${id}" needs a question or criteria.`);
+    questions[id] = { type };
+    if (instructions) questions[id].instructions = instructions;
+    if (count) questions[id].criteria = criteria;
+  }
+  return questions;
+}
+
+function readQuestionJson() {
+  let questions;
+  try { questions = JSON.parse(decisionJson.value); }
+  catch (e) { throw new Error('Questions are not valid JSON: ' + e.message); }
+  if (!questions || typeof questions !== 'object' || Array.isArray(questions)) {
+    throw new Error('Questions must be an object keyed by question name.');
+  }
+  return questions;
+}
+
+function fillQuestionForm(questions) {
+  decisionQuestions.innerHTML = '';
+  for (const [id, q] of Object.entries(questions)) addDecisionQuestion(id, q);
+}
+
+function setDecisionMode(mode) {
+  if (mode === decisionMode) return;
+  decisionError.textContent = '';
+  try {
+    if (mode === 'json') {
+      decisionJson.value = JSON.stringify(readQuestionForm(), null, 2);
+    } else {
+      const questions = readQuestionJson();
+      const other = Object.entries(questions).find(([, q]) => !CRITERIA_HELP[q?.type]);
+      if (other) throw new Error(`The form does not support "${other[0]}" (type ${other[1]?.type}). Keep editing it as JSON.`);
+      fillQuestionForm(questions);
+    }
+  } catch (e) {
+    decisionError.textContent = e.message;
+    return;
+  }
+  decisionMode = mode;
+  $('#decision-form-mode').hidden = mode !== 'form';
+  $('#decision-json-mode').hidden = mode !== 'json';
+  $$('[data-dq-mode]').forEach(b => {
+    b.classList.toggle('active', b.dataset.dqMode === mode);
+    b.setAttribute('aria-pressed', b.dataset.dqMode === mode);
+  });
+}
+
+function decisionPayload() {
+  const state = decisionState.value.trim();
+  if (!state) throw new Error('Write the state the model should read.');
+  const questions = decisionMode === 'form' ? readQuestionForm() : readQuestionJson();
+  if (!Object.keys(questions).length) throw new Error('Add at least one question.');
+  return { model: decisionModelSel.value, state, questions };
+}
+
+const decisionCurl = payload => `curl ${location.protocol}//${location.host}/v1/decisions \\
+  -H "Content-Type: application/json" \\
+  -d '${JSON.stringify(payload).replace(/'/g, "'\\''")}'`;
+
+const pct = p => `${(p * 100).toFixed(1)}%`;
+
+function answerBar(label, p, picked) {
+  const width = Math.max(0, Math.min(1, p)) * 100;
+  return `<div class="answer-row${picked ? ' picked' : ''}">
+    <span class="answer-label">${escHtml(label)}</span>
+    <span class="answer-track"><span style="width:${width}%"></span></span>
+    <span class="answer-value">${pct(p)}</span>
+  </div>`;
+}
+
+function answerHTML(answer) {
+  const probs = Object.entries(answer.probabilities || {});
+  switch (answer.type) {
+    case 'noul':
+      return { value: answer.noul >= 0.5 ? 'yes' : 'no', bars: answerBar('yes', answer.noul, true) };
+    case 'choice':
+    case 'multi_choice': {
+      const picked = answer.type === 'choice' ? [answer.choice] : (answer.choices || []);
+      return {
+        value: picked.join(', ') || 'none',
+        bars: probs.sort((a, b) => b[1] - a[1]).map(([k, p]) => answerBar(k, p, picked.includes(k))).join(''),
+      };
+    }
+    case 'score': {
+      const top = Math.max(...probs.map(([, p]) => p));
+      return {
+        value: probs.length ? `${answer.score} of ${probs.length - 1}` : `${answer.score}`,
+        bars: probs.map(([k, p]) => answerBar(answer.legend?.[k] || k, p, p === top)).join(''),
+      };
+    }
+    case 'refusal':
+      return { value: 'no answer', bars: '<p class="small muted">The model declined this question. Treat it as undecided, not as a no.</p>' };
+    default:
+      return { value: '', bars: `<code>${escHtml(JSON.stringify(answer))}</code>` };
+  }
+}
+
+function renderAnswers(res, questions) {
+  const host = document.createElement('div');
+  host.className = 'answers';
+  host.innerHTML = Object.entries(res.answers).map(([id, answer]) => {
+    const criteria = questions[id]?.criteria;
+    const { value, bars } = answerHTML(Array.isArray(criteria) ? { legend: criteria, ...answer } : answer);
+    return `<section class="answer">
+      <header><strong>${escHtml(id)}</strong><span class="tag">${escHtml(answer.type)}</span><span class="answer-pick">${escHtml(value)}</span></header>
+      ${bars}
+    </section>`;
+  }).join('');
+  if (res.usage) {
+    const cost = res.usage.cost != null ? `, cost $${res.usage.cost}` : '';
+    host.insertAdjacentHTML('beforeend', `<p class="small muted">${escHtml(`${res.usage.input_tokens ?? 0} input tokens${cost}`)}</p>`);
+  }
+  return host;
+}
+
+async function runDecision(payload) {
+  const runBtn = $('#decision-run');
+  const curl = decisionCurl(payload);
+  setRunningMeta(escHtml(payload.model), false);
+  $$('.result-tab').forEach(b => b.classList.toggle('active', b.dataset.rt === 'content'));
+  runBtn.disabled = true;
+  const t0 = performance.now();
+  try {
+    const res = await fetch('/v1/decisions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const raw = await res.text();
+    setDoneMeta(escHtml(payload.model), false, res.status, Math.round(performance.now() - t0));
+    let body = null;
+    try { body = JSON.parse(raw); } catch (_) { /* plain-text error */ }
+    lastResult = res.ok && body?.answers
+      ? { answers: renderAnswers(body, payload.questions), raw, curl }
+      : { content: body?.error?.message || raw, raw, curl };
+  } catch (e) {
+    setDoneMeta(escHtml(payload.model), false, 'network', Math.round(performance.now() - t0));
+    lastResult = { content: e.message, raw: e.message, curl };
+  } finally {
+    runBtn.disabled = false;
+  }
+  renderResultBody('content');
+  resultMeta.scrollIntoView({ block: 'nearest' });
+}
+
+function withDecisionPayload(fn) {
+  decisionError.textContent = '';
+  let payload;
+  try { payload = decisionPayload(); }
+  catch (e) { decisionError.textContent = e.message; return; }
+  fn(payload);
+}
+
+function renderDecisionModels() {
+  const options = [
+    ...aliases.filter(a => a.kind === 'decision' && !a.disabled).map(a => a.name),
+    ...providers.filter(p => !p.disabled && !p.prefix_shadowed_by)
+      .flatMap(p => p.models.filter(m => kindOf(p, m) === 'decision').map(m => (p.prefix || '') + m)),
+  ];
+  decisionModelSel.replaceChildren(...options.map(name => new Option(name, name)));
+  if (options.includes(pickedDecisionModel)) decisionModelSel.value = pickedDecisionModel;
+  $('#tryit-decision-card').hidden = !options.length;
+}
+
+decisionState.value = DECISION_EXAMPLE.state;
+fillQuestionForm(DECISION_EXAMPLE.questions);
+decisionModelSel.addEventListener('change', () => { pickedDecisionModel = decisionModelSel.value; });
+$('#decision-add').addEventListener('click', () => $('.dq-id', addDecisionQuestion()).focus());
+$$('[data-dq-mode]').forEach(b => b.addEventListener('click', () => setDecisionMode(b.dataset.dqMode)));
+$('#decision-copy').addEventListener('click', e => {
+  const btn = e.currentTarget;
+  withDecisionPayload(payload => copyText(decisionCurl(payload), btn));
+});
+decisionForm.addEventListener('submit', e => {
+  e.preventDefault();
+  withDecisionPayload(runDecision);
+});
+
 function renderTryIt() {
+  renderDecisionModels();
   // Slugs: every (provider.prefix + model) pair from configured providers
   slugsHost.innerHTML = '';
   let slugCount = 0;

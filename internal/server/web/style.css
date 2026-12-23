@@ -1189,7 +1189,7 @@ ul.kv li > span:first-child {
   margin-bottom: 8px;
   border-bottom: 1px solid var(--border);
 }
-.result-tab {
+.result-tab, .mode-tab {
   appearance: none;
   padding: 4px 8px;
   margin-bottom: -1px;
@@ -1206,8 +1206,8 @@ ul.kv li > span:first-child {
   cursor: pointer;
   transition: color var(--t), border-color var(--t);
 }
-.result-tab:hover { color: var(--text); }
-.result-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.result-tab:hover, .mode-tab:hover { color: var(--text); }
+.result-tab.active, .mode-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 
 .result-body {
   flex: 1;
@@ -1224,6 +1224,41 @@ ul.kv li > span:first-child {
   word-break: break-word;
 }
 .result-body:empty::before { content: "—"; color: var(--text-mute); }
+
+/* ── Try it: decisions ──────────────────────────────────────── */
+
+.dq {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elev-3);
+}
+.dq-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 9rem) auto; gap: 6px; }
+.dq-label { display: block; margin-bottom: 4px; }
+#decision-json { font-family: var(--font-mono); font-size: 11.5px; }
+#decision-error:empty { display: none; }
+
+.answers { display: grid; gap: 16px; font-family: var(--font); font-size: 12.5px; white-space: normal; }
+.answers p { margin: 0; }
+.answer { display: grid; gap: 6px; }
+.answer header { display: flex; align-items: center; gap: 6px; }
+.answer-pick { margin-left: auto; font-weight: 600; }
+.answer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 3.5rem;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+}
+.answer-row.picked { color: var(--text); }
+.answer-label { overflow-wrap: anywhere; }
+.answer-track { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.answer-track > span { display: block; height: 100%; background: var(--text-mute); }
+.answer-row.picked .answer-track > span { background: var(--accent); }
+.answer-value { font-family: var(--font-mono); font-size: 11px; text-align: right; }
 
 /* ── Help: example snippets ─────────────────────────────────── */
 
