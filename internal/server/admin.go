@@ -2,9 +2,11 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -27,17 +29,22 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			// audio sidecars): shown for visibility but not editable — the
 			// UI points at the Local models tab instead.
 			Builtin bool `json:"builtin,omitempty"`
+			// PrefixShadowedBy names the provider that captures this one's prefix.
+			PrefixShadowedBy string `json:"prefix_shadowed_by,omitempty"`
 		}
 		var out []providerInfo
 		for _, p := range s.reg.All() {
+			stored, _ := s.cfg.FindProvider(p.Name())
 			out = append(out, providerInfo{
 				Provider: config.Provider{
-					Name:   p.Name(),
-					Type:   p.Type(),
-					Prefix: p.Prefix(),
-					Models: p.Models(),
+					Name:       p.Name(),
+					Type:       p.Type(),
+					Prefix:     p.Prefix(),
+					Models:     p.Models(),
+					ModelKinds: stored.ModelKinds,
 				},
-				Builtin: s.reg.IsBuiltin(p.Name()),
+				Builtin:          s.reg.IsBuiltin(p.Name()),
+				PrefixShadowedBy: s.cfg.PrefixShadowedBy(p.Name()),
 			})
 		}
 		writeJSON(w, http.StatusOK, out)
@@ -59,6 +66,12 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "\""+p.Name+"\" is a built-in provider: configure it in the Local models tab", http.StatusBadRequest)
 			return
 		}
+		for m, k := range p.ModelKinds {
+			if !config.ValidKind(k) {
+				http.Error(w, fmt.Sprintf("model %q: unknown kind %q", m, k), http.StatusBadRequest)
+				return
+			}
+		}
 		applyDefaults(&p.Provider)
 		if p.BaseURL == "" && p.Type != "chatgpt-codex" && p.Type != "antigravity" {
 			http.Error(w, "base_url required", http.StatusBadRequest)
@@ -79,7 +92,11 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.reg.Reload()
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		resp := map[string]string{"status": "ok"}
+		if by := s.cfg.PrefixShadowedBy(p.Name); by != "" {
+			resp["warning"] = fmt.Sprintf("Prefix %q is already taken by provider %q: models of %q are only reachable through an alias", p.Prefix, by, p.Name)
+		}
+		writeJSON(w, http.StatusOK, resp)
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
@@ -238,6 +255,11 @@ func (s *Server) handleAliases(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "only strategy 'order' is supported in v1", http.StatusBadRequest)
 			return
 		}
+		if a.Kind != "" && !config.ValidKind(a.Kind) {
+			http.Error(w, fmt.Sprintf("unknown kind %q", a.Kind), http.StatusBadRequest)
+			return
+		}
+		targetKinds := make([]string, len(a.Targets))
 		// Validate targets reference existing providers/keys. "local",
 		// "whisper-local", "piper-local" and "embed-local" are built-in (local engine).
 		builtin := map[string]bool{"local": true, "whisper-local": true, "piper-local": true, "embed-local": true}
@@ -247,6 +269,7 @@ func (s *Server) handleAliases(w http.ResponseWriter, r *http.Request) {
 					http.Error(w, "target #"+itoa(i)+": upstream_model required", http.StatusBadRequest)
 					return
 				}
+				targetKinds[i] = config.KindChat
 				continue
 			}
 			p, ok := s.cfg.FindProvider(t.Provider)
@@ -261,6 +284,18 @@ func (s *Server) handleAliases(w http.ResponseWriter, r *http.Request) {
 			if t.UpstreamModel == "" {
 				http.Error(w, "target #"+itoa(i)+": upstream_model required", http.StatusBadRequest)
 				return
+			}
+			targetKinds[i] = p.ModelKind(t.UpstreamModel)
+		}
+		if a.Kind == "" && slices.Contains(targetKinds, config.KindDecision) {
+			a.Kind = config.KindDecision
+		}
+		if a.Kind != "" {
+			for i, k := range targetKinds {
+				if k != a.Kind {
+					http.Error(w, fmt.Sprintf("target #%d: %q is a %s model and cannot be used in a %s alias", i, a.Targets[i].UpstreamModel, k, a.Kind), http.StatusBadRequest)
+					return
+				}
 			}
 		}
 		s.cfg.UpsertAlias(a)
@@ -628,7 +663,7 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "api_key required", http.StatusBadRequest)
 		return
 	}
-	models, err := providers.ProbeModels(r.Context(), tmp.Type, tmp.BaseURL, apiKey, providers.ProbeOptions{
+	probe, err := providers.ProbeModels(r.Context(), tmp.Type, tmp.BaseURL, apiKey, providers.ProbeOptions{
 		ApiVersion: tmp.ApiVersion,
 		ModelsDir:  tmp.ModelsDir,
 	})
@@ -636,7 +671,7 @@ func (s *Server) handleProbe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": models})
+	writeJSON(w, http.StatusOK, map[string]any{"models": probe.Models, "model_kinds": probe.Kinds})
 }
 
 // builtinProbe answers "Fetch models" for runtime-synthesized providers: the

@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/aralde/operatorlm/internal/config"
 )
 
 // ProbeOptions carries provider-type-specific knobs for ProbeModels.
@@ -19,16 +21,29 @@ type ProbeOptions struct {
 	ModelsDir  string
 }
 
+// ProbeResult is what an upstream reports about its models. Kinds holds only
+// the models known not to be chat models.
+type ProbeResult struct {
+	Models []string
+	Kinds  map[string]string
+}
+
 // ProbeModels fetches the list of available models from the upstream
 // using the given credentials. It serves as both API-key validation and
-// model discovery. Returns sorted, deduped model IDs.
-func ProbeModels(ctx context.Context, providerType, baseURL, apiKey string, opts ProbeOptions) ([]string, error) {
+// model discovery. Model IDs come back sorted and deduped.
+func ProbeModels(ctx context.Context, providerType, baseURL, apiKey string, opts ProbeOptions) (ProbeResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	switch providerType {
-	case "openrouter":
+	if providerType == "openrouter" {
 		return probeOpenRouter(ctx, baseURL, apiKey)
+	}
+	models, err := probeModelIDs(ctx, providerType, baseURL, apiKey, opts)
+	return ProbeResult{Models: models}, err
+}
+
+func probeModelIDs(ctx context.Context, providerType, baseURL, apiKey string, opts ProbeOptions) ([]string, error) {
+	switch providerType {
 	case "openai", "groq", "opencode-zen", "nvidia-nim", "mistral", "bedrock", "custom":
 		return probeOpenAILike(ctx, baseURL, apiKey)
 	case "azure-openai":
@@ -44,16 +59,26 @@ func ProbeModels(ctx context.Context, providerType, baseURL, apiKey string, opts
 
 // probeOpenRouter lists chat models plus decision models, which OpenRouter
 // only returns when asked for the "decisions" output modality.
-func probeOpenRouter(ctx context.Context, baseURL, apiKey string) ([]string, error) {
+func probeOpenRouter(ctx context.Context, baseURL, apiKey string) (ProbeResult, error) {
 	models, err := probeOpenAILike(ctx, baseURL, apiKey)
 	if err != nil {
-		return nil, err
+		return ProbeResult{}, err
 	}
 	decisions, err := fetchOpenAIModelIDs(ctx, strings.TrimRight(baseURL, "/")+"/models?output_modalities=decisions", apiKey)
 	if err != nil {
-		return models, nil
+		return ProbeResult{Models: models}, nil
 	}
-	return dedupeSorted(append(models, decisions...)), nil
+	chat := make(map[string]bool, len(models))
+	for _, m := range models {
+		chat[m] = true
+	}
+	kinds := map[string]string{}
+	for _, m := range decisions {
+		if !chat[m] {
+			kinds[m] = config.KindDecision
+		}
+	}
+	return ProbeResult{Models: dedupeSorted(append(models, decisions...)), Kinds: kinds}, nil
 }
 
 func probeOpenAILike(ctx context.Context, baseURL, apiKey string) ([]string, error) {
