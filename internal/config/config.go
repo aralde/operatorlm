@@ -737,6 +737,10 @@ func (c *Config) UpsertAlias(a Alias) {
 	defer c.mu.Unlock()
 	for i, existing := range c.Aliases {
 		if existing.Name == a.Name {
+			// preserve disabled state: it only changes through SetAliasDisabled
+			if !a.Disabled {
+				a.Disabled = existing.Disabled
+			}
 			c.Aliases[i] = a
 			return
 		}

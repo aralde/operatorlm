@@ -590,7 +590,7 @@ function addTargetRow(t = {}) {
       ? !p.models.length || p.models.some(m => kindOf(p, m) === kind)
       : p.models.some(m => kindOf(p, m) === kind);
     provSel.innerHTML = '';
-    for (const p of providers.filter(serves)) {
+    for (const p of providers.filter(p => serves(p) && (!p.disabled || p.name === t.provider))) {
       const o = document.createElement('option');
       o.value = p.name; o.textContent = p.name;
       if (p.name === wanted) o.selected = true;
@@ -614,7 +614,9 @@ function addTargetRow(t = {}) {
 
     modelSel.innerHTML = '';
     const kind = aliasKindSel.value;
-    const models = (p?.models || []).filter(m => kindOf(p, m) === kind);
+    // Providers without a model list accept any model: keep the saved one
+    const known = !p?.models.length && p?.name === t.provider && t.upstream_model ? [t.upstream_model] : (p?.models || []);
+    const models = known.filter(m => kindOf(p, m) === kind);
     if (!models.length) {
       const o = document.createElement('option');
       o.value = ''; o.textContent = `(no ${kind} models: fetch and select them on the provider)`;
@@ -1256,7 +1258,7 @@ function realtimeExampleCard() {
     for (const m of (lmc.models || [])) modelOpts.push(prefix + m.id);
   }
   for (const a of aliases) if (a.kind !== 'decision') modelOpts.push(a.name);
-  for (const p of providers) for (const m of p.models.filter(m => kindOf(p, m) === 'chat')) modelOpts.push((p.prefix || '') + m);
+  for (const p of providers) if (!p.disabled) for (const m of p.models.filter(m => kindOf(p, m) === 'chat')) modelOpts.push((p.prefix || '') + m);
 
   const defVoice = (lmc.piper_model || '').replace(/\.onnx$/i, '');
   const voices = lmc.piper_voices || [];
@@ -1493,6 +1495,7 @@ function renderTryIt() {
   slugsHost.innerHTML = '';
   let slugCount = 0;
   for (const p of providers) {
+    if (p.disabled) continue;
     for (const m of p.models.filter(m => kindOf(p, m) === 'chat')) {
       slugCount++;
       slugsHost.appendChild(exampleCard((p.prefix || '') + m, p.type));
@@ -2774,6 +2777,7 @@ async function loadAll() {
     name:     a.name,
     strategy: a.strategy,
     kind:     a.kind || '',
+    disabled: !!a.disabled,
     targets:  (a.targets || []).map(t => ({
       provider:          t.provider,
       key:               t.key,
