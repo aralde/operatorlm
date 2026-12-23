@@ -406,7 +406,26 @@ Point Cursor / Continue / any OpenAI-compatible client at `http://127.0.0.1:1143
 | `GET  /v1/models`                 | ✅ Aggregated across configured providers      |
 | `GET  /health`                    | ✅ Public liveness check                        |
 
-`/v1/decisions` forwards OpenRouter's [Decisions API](https://openrouter.ai/docs/guides/features/decisions) unchanged: decision models such as `nvidia/nemotron-3.5-decision-8b:free` or `perplexity/pplx-decider-v1.3:free` take a `state` and a map of typed `questions`, and return structured `answers` instead of chat text. Address them with the provider prefix or an alias like any other model; only `openrouter` providers serve this endpoint, and other alias targets are skipped. Probing an `openrouter` provider also lists its decision models.
+`/v1/decisions` forwards OpenRouter's [Decisions API](https://openrouter.ai/docs/guides/features/decisions) unchanged: decision models such as `nvidia/nemotron-3.5-decision-8b:free` or `perplexity/pplx-decider-v1.3:free` take a `state` and a map of typed `questions`, and return structured `answers` instead of chat text. Address them with the provider prefix or an alias like any other model; only `openrouter` providers serve this endpoint, and other alias targets are skipped. Probing an `openrouter` provider also lists its decision models and marks them as such.
+
+The mark is stored in the provider's `model_kinds`, and aliases carry a matching `kind`. A decision alias only accepts decision models, and calling a decision model on another endpoint returns a 400 that points to `/v1/decisions`. If you exposed decision models before this existed, open the provider, click **Fetch models** and save to mark them.
+
+```toml
+[[providers]]
+name = "openrouter"
+models = ["openai/gpt-4o", "perplexity/pplx-decider-v1.3:free"]
+model_kinds = { "perplexity/pplx-decider-v1.3:free" = "decision" }
+
+[[aliases]]
+name = "decider"
+strategy = "order"
+kind = "decision"
+
+  [[aliases.targets]]
+  provider = "openrouter"
+  upstream_model = "perplexity/pplx-decider-v1.3:free"
+  order = 1
+```
 
 ```bash
 curl http://127.0.0.1:11434/v1/decisions -H "Content-Type: application/json" -d '{
