@@ -18,7 +18,7 @@ jobs:
             goos: windows
             goarch: amd64
             output: OperatorLM-windows-amd64.exe
-          - os: macos-14          # Apple Silicon runner
+          - os: macos-15          # Apple Silicon runner
             goos: darwin
             goarch: arm64
             output: OperatorLM-darwin-arm64
