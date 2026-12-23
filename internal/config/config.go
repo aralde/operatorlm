@@ -26,11 +26,13 @@ type Provider struct {
 	APIKeyRef string `toml:"api_key_ref"      json:"api_key_ref"`
 	// ApiVersion is the api-version query string used by some upstreams
 	// (currently only azure-openai, where it is required).
-	ApiVersion string    `toml:"api_version,omitempty" json:"api_version,omitempty"`
-	ProjectID  string    `toml:"project_id,omitempty"  json:"project_id,omitempty"`
-	Models     []string  `toml:"models,omitempty" json:"models,omitempty"`
-	Keys       []KeySlot `toml:"keys,omitempty"   json:"keys,omitempty"`
-	Disabled   bool      `toml:"disabled,omitempty" json:"disabled,omitempty"`
+	ApiVersion string   `toml:"api_version,omitempty" json:"api_version,omitempty"`
+	ProjectID  string   `toml:"project_id,omitempty"  json:"project_id,omitempty"`
+	Models     []string `toml:"models,omitempty" json:"models,omitempty"`
+	// ModelKinds marks models that are not chat models, e.g. {"x/y" = "decision"}.
+	ModelKinds map[string]string `toml:"model_kinds,omitempty" json:"model_kinds,omitempty"`
+	Keys       []KeySlot         `toml:"keys,omitempty"   json:"keys,omitempty"`
+	Disabled   bool              `toml:"disabled,omitempty" json:"disabled,omitempty"`
 
 	// llama-server local models fields
 	ModelsDir       string   `toml:"models_dir,omitempty"      json:"models_dir,omitempty"`
@@ -70,8 +72,10 @@ type AliasTarget struct {
 }
 
 type Alias struct {
-	Name     string        `toml:"name"     json:"name"`
-	Strategy string        `toml:"strategy" json:"strategy"`
+	Name     string `toml:"name"     json:"name"`
+	Strategy string `toml:"strategy" json:"strategy"`
+	// Kind is the kind of model the alias routes to. Empty means unspecified.
+	Kind     string        `toml:"kind,omitempty" json:"kind,omitempty"`
 	Targets  []AliasTarget `toml:"targets"  json:"targets"`
 	Disabled bool          `toml:"disabled,omitempty" json:"disabled,omitempty"`
 }
@@ -668,10 +672,15 @@ func (c *Config) UpsertProvider(p Provider) {
 			if !p.Disabled {
 				p.Disabled = existing.Disabled
 			}
+			if p.ModelKinds == nil {
+				p.ModelKinds = existing.ModelKinds
+			}
+			p.ModelKinds = pruneModelKinds(p.ModelKinds, p.Models)
 			c.Providers[i] = p
 			return
 		}
 	}
+	p.ModelKinds = pruneModelKinds(p.ModelKinds, p.Models)
 	c.Providers = append(c.Providers, p)
 }
 

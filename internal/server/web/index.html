@@ -352,7 +352,7 @@
             <span class="help-pop" data-help="An alias gathers N targets. Each target picks one (provider, key, upstream_model) tuple with priority and rate limits.">?</span>
           </div>
           <form id="alias-form" autocomplete="off" class="form">
-            <div class="grid-2">
+            <div class="grid-3">
               <div class="field">
                 <label>Alias name <span class="help-pop" data-help="What clients send as the `model` field. e.g. `model-hub`, `coder-fast`, `realtime`.">?</span></label>
                 <input name="name" required placeholder="model-hub" />
@@ -361,6 +361,13 @@
                 <label>Strategy <span class="help-pop" data-help="`order` tries lower-numbered targets first. Shuffle/round-robin/weighted are planned.">?</span></label>
                 <select name="strategy">
                   <option value="order">order</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Kind <span class="help-pop" data-help="What the alias routes to. Decision aliases are called on /v1/decisions and only accept decision models.">?</span></label>
+                <select name="kind">
+                  <option value="chat">chat</option>
+                  <option value="decision">decision</option>
                 </select>
               </div>
             </div>

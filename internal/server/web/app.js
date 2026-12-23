@@ -47,6 +47,10 @@ async function api(method, url, body) {
   return data;
 }
 
+const kindOf = (p, model) => p?.model_kinds?.[model] || 'chat';
+const modelLabel = (model, kind) => kind && kind !== 'chat' ? `${model} (${kind})` : model;
+const pickKinds = (models, kinds) => Object.fromEntries(models.filter(m => kinds[m]).map(m => [m, kinds[m]]));
+
 // ── Toasts ──────────────────────────────────────────────────
 function toast(message, type = 'info') {
   const host = $('#toast-host');
@@ -222,7 +226,10 @@ provFields.type.addEventListener('change', () => {
   el.addEventListener('input', resetProbe));
 autocompleteByType();
 
+let probedKinds = {};
+
 function resetProbe() {
+  probedKinds = {};
   modelsBlock.hidden = true;
   modelsSelect.innerHTML = '';
   saveBtn.disabled = true;
@@ -257,10 +264,11 @@ probeBtn.addEventListener('click', async () => {
       probeStatus.className = 'status err';
       return;
     }
+    probedKinds = body.model_kinds || {};
     modelsSelect.innerHTML = '';
     for (const m of models) {
       const o = document.createElement('option');
-      o.value = m; o.textContent = m;
+      o.value = m; o.textContent = modelLabel(m, probedKinds[m]);
       modelsSelect.appendChild(o);
     }
     modelsBlock.hidden = false;
@@ -288,14 +296,16 @@ provForm.addEventListener('submit', async e => {
     api_version: (provFields.apiVer && provFields.apiVer.value) || '',
     project_id:  (provFields.type.value === 'antigravity') ? document.getElementById('antigravity-project-select').value : '',
     models:      selected,
+    model_kinds: pickKinds(selected, probedKinds),
   };
   try {
-    await api('POST', '/admin/providers', payload);
+    const saved = await api('POST', '/admin/providers', payload);
     provForm.reset();
     autocompleteByType();
     resetProbe();
     await loadAll();
     toast('Provider saved', 'success');
+    if (saved?.warning) toast(saved.warning, 'warning');
   } catch (e) {
     toast(e.message, 'error');
   }
@@ -399,8 +409,9 @@ const editDisabled    = $('#edit-disabled');
 const editCancel      = $('#edit-cancel');
 
 let editOriginalDisabled = false;
+let editKinds = {};
 
-function renderModelOptions(selectEl, models, preselected) {
+function renderModelOptions(selectEl, models, preselected, kinds = {}) {
   const sel = new Set(preselected || []);
   const seen = new Set();
   selectEl.innerHTML = '';
@@ -409,7 +420,7 @@ function renderModelOptions(selectEl, models, preselected) {
     seen.add(m);
     const o = document.createElement('option');
     o.value = m;
-    o.textContent = m;
+    o.textContent = modelLabel(m, kinds[m]);
     if (sel.has(m)) o.selected = true;
     selectEl.appendChild(o);
   }
@@ -418,7 +429,7 @@ function renderModelOptions(selectEl, models, preselected) {
     if (seen.has(m)) continue;
     const o = document.createElement('option');
     o.value = m;
-    o.textContent = m;
+    o.textContent = modelLabel(m, kinds[m]);
     o.selected = true;
     selectEl.appendChild(o);
   }
@@ -430,7 +441,8 @@ function openEditDialog(p) {
   editPrefix.value   = p.prefix || '';
   editBase.value     = p.base_url || '';
   const current = p.models || [];
-  renderModelOptions(editModelsSel, current, current);
+  editKinds = { ...(p.model_kinds || {}) };
+  renderModelOptions(editModelsSel, current, current, editKinds);
   editModelsCust.value = '';
   editProbeStatus.textContent = '';
   editProbeStatus.className = 'status';
@@ -476,7 +488,8 @@ editProbeBtn.addEventListener('click', async () => {
       editProbeStatus.className = 'status err';
       return;
     }
-    renderModelOptions(editModelsSel, models, currentlySelected);
+    Object.assign(editKinds, body.model_kinds || {});
+    renderModelOptions(editModelsSel, models, currentlySelected, editKinds);
     editProbeStatus.textContent = `${models.length} models found`;
     editProbeStatus.className = 'status ok';
   } catch (e) {
@@ -502,10 +515,11 @@ editForm.addEventListener('submit', async e => {
     base_url: (type === 'chatgpt-codex' || type === 'antigravity') ? '' : editBase.value,
     project_id: (type === 'antigravity') ? document.getElementById('edit-project-id').value : '',
     models,
+    model_kinds: pickKinds(models, editKinds),
   };
 
   try {
-    await api('POST', '/admin/providers', payload);
+    const saved = await api('POST', '/admin/providers', payload);
     if (editDisabled.checked !== editOriginalDisabled) {
       await api('PATCH', '/admin/providers/' + encodeURIComponent(name), {
         disabled: editDisabled.checked,
@@ -514,6 +528,7 @@ editForm.addEventListener('submit', async e => {
     editDialog.close();
     await loadAll();
     toast('Provider updated', 'success');
+    if (saved?.warning) toast(saved.warning, 'warning');
   } catch (err) {
     toast(err.message, 'error');
   }
@@ -549,6 +564,7 @@ keyForm.addEventListener('submit', async e => {
 const aliasForm    = $('#alias-form');
 const targetsTbody = $('#targets-table tbody');
 const addTargetBtn = $('#add-target-btn');
+const aliasKindSel = $('[name=kind]', aliasForm);
 
 function addTargetRow(t = {}) {
   const tr = document.createElement('tr');
@@ -567,12 +583,21 @@ function addTargetRow(t = {}) {
   const keySel   = $('.t-key',      tr);
   const modelSel = $('.t-model',    tr);
 
-  for (const p of providers) {
-    const o = document.createElement('option');
-    o.value = p.name; o.textContent = p.name;
-    provSel.appendChild(o);
+  function refreshProviders() {
+    const kind = aliasKindSel.value;
+    const wanted = provSel.value || t.provider;
+    const serves = p => kind === 'chat'
+      ? !p.models.length || p.models.some(m => kindOf(p, m) === kind)
+      : p.models.some(m => kindOf(p, m) === kind);
+    provSel.innerHTML = '';
+    for (const p of providers.filter(serves)) {
+      const o = document.createElement('option');
+      o.value = p.name; o.textContent = p.name;
+      if (p.name === wanted) o.selected = true;
+      provSel.appendChild(o);
+    }
+    refresh();
   }
-  if (t.provider) provSel.value = t.provider;
 
   function refresh() {
     const p = providers.find(x => x.name === provSel.value);
@@ -588,10 +613,11 @@ function addTargetRow(t = {}) {
     if (t.key) keySel.value = t.key;
 
     modelSel.innerHTML = '';
-    const models = p?.models || [];
+    const kind = aliasKindSel.value;
+    const models = (p?.models || []).filter(m => kindOf(p, m) === kind);
     if (!models.length) {
       const o = document.createElement('option');
-      o.value = ''; o.textContent = '(no models — set them on the provider)';
+      o.value = ''; o.textContent = `(no ${kind} models: fetch and select them on the provider)`;
       modelSel.appendChild(o);
     } else {
       for (const m of models) {
@@ -600,9 +626,10 @@ function addTargetRow(t = {}) {
         modelSel.appendChild(o);
       }
     }
-    if (t.upstream_model) modelSel.value = t.upstream_model;
+    if (models.includes(t.upstream_model)) modelSel.value = t.upstream_model;
   }
-  refresh();
+  tr.refreshProviders = refreshProviders;
+  refreshProviders();
   provSel.addEventListener('change', refresh);
 
   $('.t-del', tr).addEventListener('click', () => { tr.remove(); renumber(); });
@@ -614,6 +641,7 @@ function renumber() {
 }
 
 addTargetBtn.addEventListener('click', () => addTargetRow());
+aliasKindSel.addEventListener('change', () => $$('#targets-table tbody tr').forEach(tr => tr.refreshProviders()));
 
 aliasForm.addEventListener('submit', async e => {
   e.preventDefault();
@@ -634,6 +662,7 @@ aliasForm.addEventListener('submit', async e => {
     await api('POST', '/admin/aliases', {
       name: fd.get('name'),
       strategy: fd.get('strategy') || 'order',
+      kind: fd.get('kind') || 'chat',
       targets,
     });
     aliasForm.reset();
@@ -650,6 +679,7 @@ function editAlias(name) {
   if (!a) return;
   $('[name=name]',     aliasForm).value = a.name;
   $('[name=strategy]', aliasForm).value = a.strategy || 'order';
+  aliasKindSel.value = a.kind || 'chat';
   targetsTbody.innerHTML = '';
   for (const t of (a.targets || [])) addTargetRow(t);
   activate('aliases');
@@ -1225,8 +1255,8 @@ function realtimeExampleCard() {
     const prefix = lmc.prefix || 'local/';
     for (const m of (lmc.models || [])) modelOpts.push(prefix + m.id);
   }
-  for (const a of aliases) modelOpts.push(a.name);
-  for (const p of providers) for (const m of (p.models || [])) modelOpts.push((p.prefix || '') + m);
+  for (const a of aliases) if (a.kind !== 'decision') modelOpts.push(a.name);
+  for (const p of providers) for (const m of p.models.filter(m => kindOf(p, m) === 'chat')) modelOpts.push((p.prefix || '') + m);
 
   const defVoice = (lmc.piper_model || '').replace(/\.onnx$/i, '');
   const voices = lmc.piper_voices || [];
@@ -1463,7 +1493,7 @@ function renderTryIt() {
   slugsHost.innerHTML = '';
   let slugCount = 0;
   for (const p of providers) {
-    for (const m of (p.models || [])) {
+    for (const m of p.models.filter(m => kindOf(p, m) === 'chat')) {
       slugCount++;
       slugsHost.appendChild(exampleCard((p.prefix || '') + m, p.type));
     }
@@ -1503,11 +1533,12 @@ function renderTryIt() {
 
   // Aliases
   aliasesHost.innerHTML = '';
-  for (const a of aliases) {
+  const chatAliases = aliases.filter(a => a.kind !== 'decision');
+  for (const a of chatAliases) {
     aliasesHost.appendChild(exampleCard(a.name, `${(a.targets || []).length} targets`));
   }
-  aliasesCount.textContent = aliases.length;
-  aliasesEmpty.hidden = aliases.length > 0;
+  aliasesCount.textContent = chatAliases.length;
+  aliasesEmpty.hidden = chatAliases.length > 0;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2532,7 +2563,7 @@ function render() {
   const ptb = $('#providers tbody');
   ptb.innerHTML = '';
   for (const p of providers) {
-    const tags = (p.models || []).map(m => `<span class="tag">${m}</span>`).join(' ')
+    const tags = (p.models || []).map(m => `<span class="tag">${modelLabel(m, kindOf(p, m))}</span>`).join(' ')
               || '<span class="muted small">none</span>';
     const keyNames = ['default', ...(p.keys || []).map(k => k.name)];
     const keys = keyNames.map(n => `<span class="tag">${n}</span>`).join(' ');
@@ -2540,6 +2571,9 @@ function render() {
     if (p.disabled) tr.classList.add('row-disabled');
     const disabledTag = p.disabled ? ' <span class="tag tag-disabled">Disabled</span>' : '';
     const builtinTag  = p.builtin ? ' <span class="tag">built-in</span>' : '';
+    const shadowTag = p.prefix_shadowed_by
+      ? `<div class="small muted">Taken by ${escHtml(p.prefix_shadowed_by)}: reachable only through an alias</div>`
+      : '';
     const reloginBtn = p.type === 'chatgpt-codex'
       ? `<button class="btn-ghost" data-relogin="${p.name}">Re-login</button>`
       : '';
@@ -2554,7 +2588,7 @@ function render() {
     tr.innerHTML = `
       <td><strong>${p.name}</strong>${builtinTag}${disabledTag}</td>
       <td><span class="tag">${p.type}</span></td>
-      <td><code>${p.prefix || ''}</code></td>
+      <td><code>${p.prefix || ''}</code>${shadowTag}</td>
       <td class="small muted">${p.builtin ? 'managed by the built-in engine' : (p.type === 'antigravity' ? (p.project_id ? (discoveredProjects.find(x => x.id === p.project_id)?.path || p.project_id) : 'Auto-detect') : p.base_url)}</td>
       <td>${p.builtin ? '<span class="muted small">—</span>' : keys}</td>
       <td>${tags}</td>
@@ -2661,7 +2695,7 @@ function render() {
     if (a.disabled) tr.classList.add('row-disabled');
     const disabledTag = a.disabled ? ' <span class="tag tag-disabled">Disabled</span>' : '';
     tr.innerHTML = `
-      <td><strong>${a.name}</strong>${disabledTag}</td>
+      <td><strong>${a.name}</strong>${a.kind === 'decision' ? ' <span class="tag">decision</span>' : ''}${disabledTag}</td>
       <td><span class="tag">${a.strategy || 'order'}</span></td>
       <td>${(a.targets || []).length} target(s)</td>
       <td>
@@ -2724,6 +2758,8 @@ async function loadAll() {
     api_key_ref: p.api_key_ref,
     disabled:    !!p.disabled,
     models:      p.models || [],
+    model_kinds: p.model_kinds || {},
+    prefix_shadowed_by: p.prefix_shadowed_by || '',
     keys:        (p.keys || []).map(k => ({ name: k.name, api_key_ref: k.api_key_ref })),
     project_id:  p.project_id || '',
     models_dir:  p.models_dir || '',
@@ -2737,6 +2773,7 @@ async function loadAll() {
   aliases = (al || []).map(a => ({
     name:     a.name,
     strategy: a.strategy,
+    kind:     a.kind || '',
     targets:  (a.targets || []).map(t => ({
       provider:          t.provider,
       key:               t.key,

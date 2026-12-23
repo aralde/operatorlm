@@ -145,9 +145,12 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request, kind providers
 	if s.cassetteMode() == cassette.ModeReplay {
 		status, errMsg = s.replayCassette(respWriter, r, body, model, stream)
 		attemptID = "cassette"
+	} else if msg := s.kindMismatch(kind, model); msg != "" {
+		status, errMsg = http.StatusBadRequest, msg
+		http.Error(respWriter, errMsg, status)
 	} else {
 		status, errMsg, attemptID, upstream, ok = s.tryDispatch(ctx, respWriter, r, kind, body, model, stream, tried)
-		if !ok && rc.DefaultFallbackAlias != "" && !tried[rc.DefaultFallbackAlias] {
+		if !ok && rc.DefaultFallbackAlias != "" && !tried[rc.DefaultFallbackAlias] && s.canFallBackTo(rc.DefaultFallbackAlias, kind) {
 			log.Printf("dispatch model=%s exhausted, falling back to alias=%s", model, rc.DefaultFallbackAlias)
 			status, errMsg, attemptID, upstream, ok = s.tryDispatch(ctx, respWriter, r, kind, body, rc.DefaultFallbackAlias, stream, tried)
 		}
@@ -217,6 +220,13 @@ func (s *Server) tryDispatch(
 			s.rt.Breaker().Record(att.ID(), router.ClassOK, "")
 			lastStatus = http.StatusInternalServerError
 			lastBody = []byte(fmt.Sprintf("provider %q not in registry", att.Provider.Name))
+			lastID = att.ID()
+			continue
+		}
+		if msg := targetMismatch(kind, att.Provider, att.UpstreamModel); msg != "" {
+			s.rt.Breaker().Record(att.ID(), router.ClassOK, "")
+			lastStatus = http.StatusBadRequest
+			lastBody = []byte(msg)
 			lastID = att.ID()
 			continue
 		}
