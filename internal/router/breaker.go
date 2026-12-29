@@ -211,3 +211,39 @@ func (b *Breaker) Clear(id string) {
 	defer b.mu.Unlock()
 	delete(b.states, id)
 }
+
+// TargetView is a read-only look at one target's breaker state.
+type TargetView struct {
+	State             BreakerState
+	ConsecutiveFails  int
+	CooldownRemaining time.Duration
+	CooldownEndsAt    time.Time
+	ProbeInFlight     bool
+	LastError         string
+	LastClass         ErrorClass
+}
+
+// Peek reports a target's breaker state at now without changing it. Unlike
+// Allow, it never moves an open target to half-open or claims the probe slot.
+func (b *Breaker) Peek(id string, now time.Time) TargetView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st, ok := b.states[id]
+	if !ok {
+		return TargetView{State: StateClosed}
+	}
+	v := TargetView{
+		State:            st.state,
+		ConsecutiveFails: st.consecutiveFails,
+		ProbeInFlight:    st.halfOpenInflight,
+		LastError:        st.lastError,
+		LastClass:        st.lastClass,
+	}
+	if st.state == StateOpen {
+		v.CooldownEndsAt = st.openedAt.Add(st.cooldown)
+		if rem := v.CooldownEndsAt.Sub(now); rem > 0 {
+			v.CooldownRemaining = rem
+		}
+	}
+	return v
+}
