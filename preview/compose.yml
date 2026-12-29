@@ -1,0 +1,23 @@
+# A build of this checkout for trying changes before a release. Its config and keys live in
+# FLUID_PREVIEW_DATA when set, and in a volume that goes away with the preview otherwise.
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: preview/Dockerfile
+    environment:
+      RUN_AS: ${FLUID_PREVIEW_USER:-1000:1000}
+    network_mode: service:web
+    volumes:
+      - ${FLUID_PREVIEW_DATA:-data}:/data
+    mem_limit: 1g
+  # OperatorLM only listens on loopback and only answers its panel to a localhost Host header.
+  web:
+    image: nginx:1.29-alpine
+    ports: ["127.0.0.1::8080"]
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+volumes:
+  data:
