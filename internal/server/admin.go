@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aralde/operatorlm/internal/audit"
 	"github.com/aralde/operatorlm/internal/config"
@@ -314,6 +315,10 @@ func (s *Server) handleAliases(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAliasItem(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/admin/aliases/")
+	if n, ok := strings.CutSuffix(name, "/explain"); ok {
+		s.handleAliasExplain(w, r, n)
+		return
+	}
 	if name == "" {
 		http.Error(w, "name required", http.StatusBadRequest)
 		return
@@ -349,6 +354,19 @@ func (s *Server) handleAliasItem(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+func (s *Server) handleAliasExplain(w http.ResponseWriter, r *http.Request, name string) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	ex, found := s.rt.Explain(name, time.Now())
+	if !found {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, ex)
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
