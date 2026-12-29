@@ -1,0 +1,5 @@
+{
+  "preview": {
+    "compose": { "file": "preview/compose.yml", "service": "web", "port": 8080, "ready": "/health" }
+  }
+}
