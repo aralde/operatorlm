@@ -1564,7 +1564,7 @@ function addDecisionQuestion(id = '', q = { type: 'noul' }) {
   };
   syncType();
   $('.dq-type', row).addEventListener('change', syncType);
-  $('.dq-del', row).addEventListener('click', () => row.remove());
+  $('.dq-del', row).addEventListener('click', () => { row.remove(); updateDecisionCurls(); });
   decisionQuestions.appendChild(row);
   return row;
 }
@@ -1628,12 +1628,12 @@ function setDecisionMode(mode) {
   });
 }
 
-function decisionPayload() {
+function decisionPayload(model = decisionModelSel.value) {
   const state = decisionState.value.trim();
   if (!state) throw new Error('Write the state the model should read.');
   const questions = decisionMode === 'form' ? readQuestionForm() : readQuestionJson();
   if (!Object.keys(questions).length) throw new Error('Add at least one question.');
-  return { model: decisionModelSel.value, state, questions };
+  return { model, state, questions };
 }
 
 const decisionCurl = payload => `curl ${location.protocol}//${location.host}/v1/decisions \\
@@ -1697,11 +1697,11 @@ function renderAnswers(res, questions) {
 }
 
 async function runDecision(payload) {
-  const runBtn = $('#decision-run');
+  const runBtns = [$('#decision-run'), ...$$('[data-decision-model] ~ .example-actions .run-btn')];
   const curl = decisionCurl(payload);
   setRunningMeta(escHtml(payload.model), false);
   $$('.result-tab').forEach(b => b.classList.toggle('active', b.dataset.rt === 'content'));
-  runBtn.disabled = true;
+  runBtns.forEach(b => { b.disabled = true; });
   const t0 = performance.now();
   try {
     const res = await fetch('/v1/decisions', {
@@ -1720,18 +1720,59 @@ async function runDecision(payload) {
     setDoneMeta(escHtml(payload.model), false, 'network', Math.round(performance.now() - t0));
     lastResult = { content: e.message, raw: e.message, curl };
   } finally {
-    runBtn.disabled = false;
+    runBtns.forEach(b => { b.disabled = false; });
   }
   renderResultBody('content');
   resultMeta.closest('.card').scrollIntoView({ block: 'nearest' });
 }
 
-function withDecisionPayload(fn) {
+function withDecisionPayload(fn, model) {
   decisionError.textContent = '';
   let payload;
-  try { payload = decisionPayload(); }
-  catch (e) { decisionError.textContent = e.message; return; }
+  try { payload = decisionPayload(model); }
+  catch (e) {
+    decisionError.textContent = e.message;
+    decisionError.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   fn(payload);
+}
+
+// Route card for a decision model: it sends whatever the Decisions editor holds.
+function decisionExampleCard(model, badgeText, shadowedBy) {
+  const card = document.createElement('div');
+  card.className = 'example';
+  card.innerHTML = `
+    <div class="example-head">
+      <div class="example-name">${escHtml(model)}</div>
+      <div class="example-meta"><span class="tag tag-accent">decision</span><span class="tag">${escHtml(badgeText)}</span></div>
+    </div>`;
+  if (shadowedBy) {
+    card.insertAdjacentHTML('beforeend', `<p class="small muted">Not callable by slug: ${escHtml(shadowedBy)} already uses this prefix. Call it through an alias.</p>`);
+    return card;
+  }
+  card.insertAdjacentHTML('beforeend', `
+    <pre class="curl-pre"></pre>
+    <div class="example-actions">
+      <button type="button" class="btn-secondary copy-btn">Copy</button>
+      <button type="button" class="btn-primary run-btn">Run</button>
+      <span class="small muted">Uses the Decisions editor</span>
+    </div>`);
+  $('.curl-pre', card).dataset.decisionModel = model;
+  $('.copy-btn', card).addEventListener('click', e => {
+    const btn = e.currentTarget;
+    withDecisionPayload(payload => copyText(decisionCurl(payload), btn), model);
+  });
+  $('.run-btn', card).addEventListener('click', () => withDecisionPayload(runDecision, model));
+  return card;
+}
+
+function updateDecisionCurls() {
+  let payload;
+  try { payload = decisionPayload(); } catch (_) { return; } // keep the last valid preview
+  $$('[data-decision-model]').forEach(pre => {
+    pre.textContent = decisionCurl({ ...payload, model: pre.dataset.decisionModel });
+  });
 }
 
 function renderDecisionModels() {
@@ -1754,6 +1795,7 @@ $('#decision-copy').addEventListener('click', e => {
   const btn = e.currentTarget;
   withDecisionPayload(payload => copyText(decisionCurl(payload), btn));
 });
+decisionForm.addEventListener('input', updateDecisionCurls);
 decisionForm.addEventListener('submit', e => {
   e.preventDefault();
   withDecisionPayload(runDecision);
@@ -1766,9 +1808,12 @@ function renderTryIt() {
   let slugCount = 0;
   for (const p of providers) {
     if (p.disabled) continue;
-    for (const m of p.models.filter(m => kindOf(p, m) === 'chat')) {
+    for (const m of p.models) {
       slugCount++;
-      slugsHost.appendChild(exampleCard((p.prefix || '') + m, p.type));
+      const slug = (p.prefix || '') + m;
+      slugsHost.appendChild(kindOf(p, m) === 'decision'
+        ? decisionExampleCard(slug, p.type, p.prefix_shadowed_by)
+        : exampleCard(slug, p.type));
     }
   }
   // Built-in local engine: every model discovered on disk is routable
@@ -1806,12 +1851,13 @@ function renderTryIt() {
 
   // Aliases
   aliasesHost.innerHTML = '';
-  const chatAliases = aliases.filter(a => a.kind !== 'decision');
-  for (const a of chatAliases) {
-    aliasesHost.appendChild(exampleCard(a.name, `${(a.targets || []).length} targets`));
+  for (const a of aliases) {
+    const targets = `${(a.targets || []).length} targets`;
+    aliasesHost.appendChild(a.kind === 'decision' ? decisionExampleCard(a.name, targets) : exampleCard(a.name, targets));
   }
-  aliasesCount.textContent = chatAliases.length;
-  aliasesEmpty.hidden = chatAliases.length > 0;
+  aliasesCount.textContent = aliases.length;
+  aliasesEmpty.hidden = aliases.length > 0;
+  updateDecisionCurls();
 }
 
 // ─────────────────────────────────────────────────────────────
