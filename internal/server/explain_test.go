@@ -91,3 +91,28 @@ func TestExplainUnknownAlias(t *testing.T) {
 		t.Fatalf("status %d", status)
 	}
 }
+
+func TestExplainDisabledAlias(t *testing.T) {
+	srv, base, _ := explainServer(t)
+	srv.cfg.SetAliasDisabled("multi", true)
+
+	_, ex := getExplain(t, base, "multi")
+	if !ex.Disabled || len(ex.Targets) != 2 {
+		t.Fatalf("got %+v", ex)
+	}
+	for _, tg := range ex.Targets {
+		if tg.Verdict != router.VerdictSkip || tg.Reason != "alias disabled" || tg.State != "closed" {
+			t.Fatalf("target: %+v", tg)
+		}
+	}
+	if ex.Targets[1].RPM != 2 {
+		t.Fatalf("RPM not reported: %+v", ex.Targets[1])
+	}
+}
+
+func TestExplainFallbackKindMismatch(t *testing.T) {
+	_, base, _ := explainServer(t)
+	if _, ex := getExplain(t, base, "deciders"); ex.FallbackAlias != "" {
+		t.Fatalf("decision alias reported chat fallback %q", ex.FallbackAlias)
+	}
+}

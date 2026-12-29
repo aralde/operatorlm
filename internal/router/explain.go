@@ -3,6 +3,8 @@ package router
 import (
 	"fmt"
 	"time"
+
+	"github.com/aralde/operatorlm/internal/config"
 )
 
 // Verdicts reported by Explain for each target.
@@ -63,7 +65,8 @@ func (r *Router) Explain(name string, now time.Time) (Explanation, bool) {
 		FallbackAlias: r.cfg.GetReliability().DefaultFallbackAlias,
 		Targets:       []TargetExplanation{},
 	}
-	if ex.FallbackAlias == a.Name {
+	fb, _ := r.cfg.FindAlias(ex.FallbackAlias)
+	if ex.FallbackAlias == a.Name || (fb.Kind == config.KindDecision) != (a.Kind == config.KindDecision) {
 		ex.FallbackAlias = ""
 	}
 	attempts, err := r.resolveAlias(a)
@@ -99,7 +102,11 @@ func (r *Router) Explain(name string, now time.Time) (Explanation, bool) {
 			rem := max(att.RPM-t.RPMUsed, 0)
 			t.RPMRemaining = &rem
 		}
-		t.Verdict, t.Reason = verdict(v, t)
+		if a.Disabled {
+			t.Verdict, t.Reason = VerdictSkip, "alias disabled"
+		} else {
+			t.Verdict, t.Reason = verdict(v, t)
+		}
 		ex.Targets = append(ex.Targets, t)
 	}
 	return ex, true
