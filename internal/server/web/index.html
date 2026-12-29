@@ -346,6 +346,22 @@
           </div>
         </div>
 
+        <div class="card" id="alias-explain" hidden>
+          <div class="card-head">
+            <h2>Explain <code id="alias-explain-name"></code></h2>
+            <span class="help-pop" data-help="The targets in the order a request would try them right now, with the breaker and rate-limit state that decides each one. Nothing is sent upstream.">?</span>
+            <button class="btn-ghost" id="alias-explain-refresh" type="button">Refresh</button>
+            <button class="btn-ghost" id="alias-explain-close" type="button">Close</button>
+          </div>
+          <p class="small muted" id="alias-explain-note"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Target</th><th>Key</th><th>Breaker</th><th>Cooldown left</th><th>RPM</th><th>Verdict</th></tr></thead>
+              <tbody id="alias-explain-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head">
             <h2>Add or update an alias</h2>

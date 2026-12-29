@@ -1922,6 +1922,44 @@ function fmtRelTime(iso) {
   return `${-s}s ago`;
 }
 
+const explainCard = $('#alias-explain');
+let explainName = '';
+
+async function explainAlias(name) {
+  explainName = name;
+  try {
+    const ex = await api('GET', '/admin/aliases/' + encodeURIComponent(name) + '/explain');
+    $('#alias-explain-name').textContent = ex.alias;
+    const notes = [];
+    if (ex.disabled) notes.push('This alias is disabled: requests to it are rejected.');
+    if (ex.error) notes.push('Cannot resolve: ' + ex.error);
+    if (ex.fallback_alias) notes.push(`If every target fails, requests fall back to ${ex.fallback_alias}.`);
+    $('#alias-explain-note').textContent = notes.join(' ');
+    const tbody = $('#alias-explain-tbody');
+    tbody.innerHTML = '';
+    for (const t of ex.targets || []) {
+      const tr = document.createElement('tr');
+      const cooldown = t.cooldown_remaining_ms > 0 ? `${Math.ceil(t.cooldown_remaining_ms / 1000)}s` : '—';
+      const rpm = t.rpm > 0 ? `${t.rpm_used}/${t.rpm} (${t.rpm_remaining} left)` : `${t.rpm_used} · no limit`;
+      const err = t.last_error ? `<div class="small muted">${t.last_class ? escHtml(t.last_class) + ': ' : ''}${escHtml(t.last_error.slice(0, 80))}</div>` : '';
+      tr.innerHTML = `
+        <td>${t.position}</td>
+        <td><code>${escHtml(t.provider)}</code> → <code>${escHtml(t.upstream_model)}</code><div class="small muted">${escHtml(t.id)}</div></td>
+        <td>${escHtml(t.key)}</td>
+        <td><span class="state-pill ${t.state}">${t.state}</span>${t.consecutive_failures ? ` <span class="small muted">${t.consecutive_failures} fail(s)</span>` : ''}${err}</td>
+        <td class="muted small">${cooldown}</td>
+        <td class="muted small">${rpm}</td>
+        <td><span class="tag">${t.verdict}</span><div class="small muted">${escHtml(t.reason)}</div></td>`;
+      tbody.appendChild(tr);
+    }
+    explainCard.hidden = false;
+    explainCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+$('#alias-explain-refresh').addEventListener('click', () => explainName && explainAlias(explainName));
+$('#alias-explain-close').addEventListener('click', () => { explainCard.hidden = true; explainName = ''; });
+
 async function loadHealth() {
   try {
     const r = await api('GET', '/admin/health');
@@ -3019,6 +3057,7 @@ function render() {
       <td>${(a.targets || []).length} target(s)</td>
       <td>
         <button class="btn-ghost" data-toggle-alias="${a.name}" data-disabled="${a.disabled ? '1' : '0'}">${a.disabled ? 'Enable' : 'Disable'}</button>
+        <button class="btn-ghost" data-explain="${a.name}">Explain</button>
         <button class="btn-ghost" data-edit="${a.name}">Edit</button>
         <button class="danger"    data-del="${a.name}">Delete</button>
       </td>`;
@@ -3037,6 +3076,8 @@ function render() {
       } catch (e) { toast(e.message, 'error'); }
     };
   });
+  atb.querySelectorAll('button[data-explain]').forEach(b =>
+    b.onclick = () => explainAlias(b.dataset.explain));
   atb.querySelectorAll('button[data-edit]').forEach(b =>
     b.onclick = () => editAlias(b.dataset.edit));
   atb.querySelectorAll('button[data-del]').forEach(b =>
