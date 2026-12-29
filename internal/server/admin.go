@@ -32,21 +32,21 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 			// PrefixShadowedBy names the provider that captures this one's prefix.
 			PrefixShadowedBy string `json:"prefix_shadowed_by,omitempty"`
 		}
-		var out []providerInfo
-		for _, p := range s.reg.All() {
-			stored, _ := s.cfg.FindProvider(p.Name())
-			out = append(out, providerInfo{
-				Provider: config.Provider{
-					Name:       p.Name(),
-					Type:       p.Type(),
-					Prefix:     p.Prefix(),
-					Models:     p.Models(),
-					ModelKinds: stored.ModelKinds,
-				},
-				Builtin:          s.reg.IsBuiltin(p.Name()),
-				PrefixShadowedBy: s.cfg.PrefixShadowedBy(p.Name()),
-			})
+		out := []providerInfo{}
+		for _, p := range s.cfg.Snapshot() {
+			out = append(out, providerInfo{Provider: p, PrefixShadowedBy: s.cfg.PrefixShadowedBy(p.Name)})
 		}
+		var builtins []providerInfo
+		for _, p := range s.reg.All() {
+			if s.reg.IsBuiltin(p.Name()) {
+				builtins = append(builtins, providerInfo{
+					Provider: config.Provider{Name: p.Name(), Type: p.Type(), Prefix: p.Prefix(), Models: p.Models()},
+					Builtin:  true,
+				})
+			}
+		}
+		slices.SortFunc(builtins, func(a, b providerInfo) int { return strings.Compare(a.Name, b.Name) })
+		out = append(out, builtins...)
 		writeJSON(w, http.StatusOK, out)
 	case http.MethodPost:
 		var p providerPayload
@@ -71,6 +71,9 @@ func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, fmt.Sprintf("model %q: unknown kind %q", m, k), http.StatusBadRequest)
 				return
 			}
+		}
+		if existing, ok := s.cfg.FindProvider(p.Name); ok && existing.Type == p.Type {
+			keepOmitted(&p.Provider, existing)
 		}
 		applyDefaults(&p.Provider)
 		if p.BaseURL == "" && p.Type != "chatgpt-codex" && p.Type != "antigravity" {
@@ -577,6 +580,20 @@ var providerDefaults = map[string]config.Provider{
 	// chatgpt-codex uses a hardcoded base URL inside the provider; no API key.
 	"chatgpt-codex": {Prefix: "chatgpt/"},
 	"antigravity":   {Prefix: "antigravity/"},
+}
+
+// keepOmitted carries over stored settings that an edit left out, so saving a
+// provider never resets them to the type's defaults.
+func keepOmitted(p *config.Provider, existing config.Provider) {
+	if p.BaseURL == "" {
+		p.BaseURL = existing.BaseURL
+	}
+	if p.APIKeyRef == "" {
+		p.APIKeyRef = existing.APIKeyRef
+	}
+	if p.ApiVersion == "" {
+		p.ApiVersion = existing.ApiVersion
+	}
 }
 
 func applyDefaults(p *config.Provider) {
