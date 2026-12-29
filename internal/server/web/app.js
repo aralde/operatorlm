@@ -1931,9 +1931,13 @@ async function explainAlias(name) {
     const ex = await api('GET', '/admin/aliases/' + encodeURIComponent(name) + '/explain');
     $('#alias-explain-name').textContent = ex.alias;
     const notes = [];
-    if (ex.disabled) notes.push('This alias is disabled: requests to it are rejected.');
+    if (ex.disabled) {
+      notes.push(ex.fallback_alias
+        ? `This alias is disabled: requests skip it and go to ${ex.fallback_alias}.`
+        : 'This alias is disabled and no fallback alias is set: requests to it are rejected.');
+    }
     if (ex.error) notes.push('Cannot resolve: ' + ex.error);
-    if (ex.fallback_alias) notes.push(`If every target fails, requests fall back to ${ex.fallback_alias}.`);
+    if (ex.fallback_alias && !ex.disabled) notes.push(`If every target fails, requests fall back to ${ex.fallback_alias}.`);
     $('#alias-explain-note').textContent = notes.join(' ');
     const tbody = $('#alias-explain-tbody');
     tbody.innerHTML = '';
