@@ -218,6 +218,8 @@ All of these are tunable live from the **Reliability** tab in the admin UI — n
 
 The same tab shows **token usage** per alias and per target: prompt and completion tokens read from the `usage` block of chat, messages and responses replies (including the final stream chunk). The counters live in memory only and reset on restart; `GET /admin/usage` returns them as JSON.
 
+To see where a request to an alias would go right now, press **Explain** next to it on the **Aliases** tab (or call `GET /admin/aliases/{name}/explain`). It lists the targets in the order they would be tried, each with its breaker state, cooldown remaining, RPM headroom and key slot, and says whether that target would be tried, probed or skipped. Targets of a disabled alias are all skipped. The default fallback alias is shown only when dispatch would actually use it, which means it has the same decision or non-decision kind as the explained alias. It sends nothing upstream and changes no state.
+
 ---
 
 ## 🖥️ Run models locally (chat, vision, embeddings, speech)

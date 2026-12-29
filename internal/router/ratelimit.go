@@ -52,3 +52,18 @@ func (r *RateLimiter) evictLocked(id string) {
 		r.windows[id] = stamps[i:]
 	}
 }
+
+// Count returns how many requests for id fall inside the window ending at now,
+// without evicting or recording anything.
+func (r *RateLimiter) Count(id string, now time.Time) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cutoff := now.Add(-r.window)
+	n := 0
+	for _, t := range r.windows[id] {
+		if t.After(cutoff) {
+			n++
+		}
+	}
+	return n
+}
