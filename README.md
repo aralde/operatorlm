@@ -410,6 +410,8 @@ Point Cursor / Continue / any OpenAI-compatible client at `http://127.0.0.1:1143
 
 The mark is stored in the provider's `model_kinds`, and aliases carry a matching `kind`. A decision alias only accepts decision models, and calling a decision model on another endpoint returns a 400 that points to `/v1/decisions`. If you exposed decision models before this existed, open the provider, click **Fetch models** and save to mark them.
 
+The **Try it** tab has a Decisions card for these models: write the state, edit the questions in a form or as JSON, and see each answer with its probabilities.
+
 ```toml
 [[providers]]
 name = "openrouter"

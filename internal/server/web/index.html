@@ -414,6 +414,40 @@
 
         <div class="tryit-grid">
           <div class="tryit-list">
+            <div class="card" id="tryit-decision-card" hidden>
+              <div class="card-head">
+                <h2>Decisions</h2>
+                <div class="actions" role="group" aria-label="Question editor">
+                  <button type="button" class="mode-tab active" data-dq-mode="form" aria-pressed="true">Form</button>
+                  <button type="button" class="mode-tab" data-dq-mode="json" aria-pressed="false">JSON</button>
+                </div>
+              </div>
+              <form id="decision-form" class="form" autocomplete="off" novalidate>
+                <div class="field">
+                  <label for="decision-model">Model or alias</label>
+                  <select id="decision-model"></select>
+                </div>
+                <div class="field">
+                  <label for="decision-state">State <span class="help-pop" data-help="The text the model reads before answering the questions.">?</span></label>
+                  <textarea id="decision-state" rows="3"></textarea>
+                </div>
+                <div class="field" id="decision-form-mode">
+                  <label>Questions <span class="help-pop" data-help="noul is a yes/no probability, choice picks one option, score rates on an ordered scale.">?</span></label>
+                  <div id="decision-questions"></div>
+                  <button type="button" id="decision-add" class="btn-ghost">+ Add question</button>
+                </div>
+                <div class="field" id="decision-json-mode" hidden>
+                  <label for="decision-json">Questions as JSON <span class="help-pop" data-help="Sent as is. Use it for types the form does not cover, such as multi_choice or extract_text. Each model accepts its own set.">?</span></label>
+                  <textarea id="decision-json" rows="14" class="mono" spellcheck="false"></textarea>
+                </div>
+                <p id="decision-error" class="status err" role="alert"></p>
+                <div class="example-actions">
+                  <button type="button" id="decision-copy" class="btn-secondary">Copy curl</button>
+                  <button type="submit" id="decision-run" class="btn-primary">Run</button>
+                </div>
+              </form>
+            </div>
+
             <div class="card">
               <div class="card-head">
                 <h2>Slug routes</h2>
